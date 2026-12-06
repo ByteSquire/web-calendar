@@ -930,6 +930,13 @@ export function createCalendarState(state: StateFactory, options: CalendarStateO
     selectedEventId.value = id
   }
 
+  /** Demo mode: gives an event in memory a new time (dragged, FR-36). */
+  function moveEventInMemory(id: string, when: { start: string; end: string; allDay: boolean }) {
+    events.value = events.value.map((event) =>
+      event.id === id ? { ...event, start: when.start, end: when.end, allDay: when.allDay } : event,
+    )
+  }
+
   /** Opens the "Add event" dialog, with `preset` (a clicked date, for example) if given. */
   function openAddEvent(preset?: Partial<NewEventInput>) {
     addEventPreset.value = preset ?? null
@@ -1010,6 +1017,7 @@ export function createCalendarState(state: StateFactory, options: CalendarStateO
     selectedEventId,
     selectedEvent,
     selectEvent,
+    moveEventInMemory,
     addEventOpen,
     addEventPreset,
     openAddEvent,

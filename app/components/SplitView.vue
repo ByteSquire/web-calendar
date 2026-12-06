@@ -48,8 +48,10 @@
       :scheme="scheme"
       :time-zone="timeZone"
       :category-by-id="categoryColorsShown ? categoryById : undefined"
+      :draggable="draggable"
       @select="selectEvent"
       @create="openAddEvent"
+      @move="onMoved"
     />
     <div
       v-else
@@ -72,6 +74,7 @@ import { Temporal } from 'temporal-polyfill'
 import { SPLIT_SPANS } from '~/utils/calendar-state'
 import { t } from '~/utils/i18n'
 import { splitColorScheme } from '~/utils/split-view'
+import type { DroppedTimes } from '~/utils/writes/move'
 
 const {
   anchorDate,
@@ -93,4 +96,25 @@ const timeZone = useDisplayTimeZone()
 const today = computed(() => Temporal.Now.plainDateISO(timeZone.value))
 const colorMode = useColorMode()
 const scheme = computed(() => splitColorScheme(colorMode.value))
+
+// Dragging an entry along its row to another time (FR-36): with a mouse or a trackpad, for the
+// entries that may be edited, not while a move is being saved (composables/useEventMove.ts).
+const finePointer = useFinePointer()
+const { mayMove, move, saving } = useEventMove()
+const eventsById = computed(
+  () => new Map(splitBands.value.flatMap((band) => band.events).map((event) => [event.id, event])),
+)
+const draggable = computed(() => {
+  if (!finePointer.value || saving.value) return undefined
+  return (eventId: string) => {
+    const event = eventsById.value.get(eventId)
+    return !!event && mayMove(event)
+  }
+})
+
+function onMoved(eventId: string, dropped: DroppedTimes, revert: () => void) {
+  const event = eventsById.value.get(eventId)
+  if (event) move(event, dropped, revert)
+  else revert()
+}
 </script>

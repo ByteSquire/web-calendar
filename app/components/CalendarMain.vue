@@ -46,8 +46,11 @@ import type {
   DateClickInfo,
   EventClickInfo,
   EventDisplayInfo,
+  EventDropInfo,
+  EventResizeDoneInfo,
 } from '@fullcalendar/vue3'
 import { LIST_SPANS } from '~/utils/calendar-state'
+import { focusClickedEntry } from '~/utils/focus'
 import { calendarEntryContent } from '~/utils/entry-content'
 import { locale, t } from '~/utils/i18n'
 import {
@@ -128,13 +131,47 @@ const dotsOnly = computed(() => viewType.value === 'year')
 // "Category colours on events" (the ⋮ menu): a dot per category before the title, not in the year
 // view, where an entry is a dot already.
 const { shown: categoryColorsShown } = useCategoryColorsOnEvents()
+
+// Dragging an event to another time (FR-36): with a mouse or a trackpad, not while printing, and
+// not in the year view (dots) or the list (no grid to drop on). Each event may be dragged when it
+// may be edited (`mayMove`); none while a move is being saved.
+const finePointer = useFinePointer()
+const { mayMove, move, saving } = useEventMove()
+const dragOn = computed(
+  () =>
+    finePointer.value &&
+    !printing.value &&
+    !saving.value &&
+    viewType.value !== 'year' &&
+    viewType.value !== 'list',
+)
+const eventsById = computed(() => new Map(visibleEvents.value.map((event) => [event.id, event])))
+
 const events = computed(() =>
   toFullCalendarEvents(visibleEvents.value, {
     calendarById: calendarById.value,
     scheme: scheme.value,
     ...(categoryColorsShown.value && !dotsOnly.value ? { categoryById: categoryById.value } : {}),
+  }).map((input) => {
+    const source = eventsById.value.get(String(input.extendedProps?.eventId ?? ''))
+    return { ...input, editable: dragOn.value && !!source && mayMove(source) }
   }),
 )
+
+/** A drop or a resize: the event gets the time it landed on (useEventMove.ts). */
+function onMoved(info: EventDropInfo | EventResizeDoneInfo) {
+  const { eventId } = info.event.extendedProps as Partial<EventExtendedProps>
+  const source = eventId ? eventsById.value.get(eventId) : undefined
+  if (!source) {
+    info.revert()
+    return
+  }
+  move(
+    source,
+    { start: info.event.startStr, end: info.event.endStr, allDay: info.event.allDay },
+    info.revert,
+  )
+}
 
 // View and date are read once: afterwards the watcher below moves the calendar. Putting them in
 // the options would reset the calendar on every navigation.
@@ -162,6 +199,9 @@ const options = computed<CalendarOptions>(() => ({
   eventClick: onEventClick,
   dateClick: onDateClick,
   navLinkDayClick: onDayNumberClick,
+  editable: dragOn.value,
+  eventDrop: onMoved,
+  eventResize: onMoved,
 }))
 
 // What printing changes: the scheme and the layout. They are passed on in `beforeprint` and
@@ -210,6 +250,7 @@ function onDayNumberClick(date: Date) {
 function onEventClick(info: EventClickInfo) {
   dateTap.claim()
   info.jsEvent.preventDefault()
+  focusClickedEntry(info.el)
   const { eventId } = info.event.extendedProps as Partial<EventExtendedProps>
   if (eventId) selectEvent(eventId)
 }

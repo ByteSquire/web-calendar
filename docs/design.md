@@ -1692,6 +1692,23 @@ Built on the **GroupOffice** baseline (FR-21…FR-25), mobile-friendly (FR-20).
   the date navigation from 1024 px and in the top bar's first row below that, so it adds no element.
   The period is still announced politely after each step, by a live region beside the button (a
   button that is a live region would announce its whole name on each change). Days are 44 px.
+- **Drag to move** (FR-36): on a desktop pointer (`(hover: hover) and (pointer: fine)`,
+  `useFinePointer`) an event moves by dragging and resizes from its end, in the day, 5-day, week
+  and month views and along its row in the split view (`eventResourceEditable: false`): the time
+  changes, the calendar never does. Not in the year view (dots), the list (nothing to drop on),
+  while printing or while a move is saved. Whether an event may be dragged is whether it may be
+  edited (`eventWriteAccess`, per event through FullCalendar's `editable`): busy blocks,
+  subscriptions, read-only shares, resource entries and calendars that cannot be written here stay
+  put. A drop saves at once through the same edit as the Edit dialog (`useEventMove`,
+  `utils/writes/move.ts` turns FullCalendar's `startStr`/`endStr` into the display-zone range; an
+  event without an end keeps its length, or gets an hour or a day when it changes between the
+  hours and the all-day row). A repeating event asks "which events?" first (`EventMoveDialogs`),
+  and Cancel puts it back; a failed save puts it back with the reason; success says "Event
+  updated". A booked resource follows the event as it does for an edit. In demo mode the event
+  moves in memory, for the calendars of the app that are not read-only. Moving an event to another
+  calendar is not offered (it would be a copy and a delete with rights on both sides). Dragging is
+  not the only way (WCAG 2.5.7): Edit changes the time with the keyboard and on a touch screen,
+  where a long press would fight with scrolling.
 - **Search** (FR-34): a magnifier in the top bar, beside Add, and Ctrl+K (⌘K on a Mac) open a
   dialog (`SearchDialog.vue`, `composables/useEventSearch.ts`, `utils/event-search.ts`). Why a new
   element: no existing place fits a search that has to be one press away on every screen; the

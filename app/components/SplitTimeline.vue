@@ -1,10 +1,10 @@
 <!--
   The split view's timeline: one FullCalendar Premium resource timeline with a row per band.
   It is a pure view of its props. Navigation lives in the shared calendar state (top bar), and
-  the calendar never navigates itself (no toolbar, no nav links, not editable), so there is no
-  feedback loop: a change of `date` or `span` is pushed with `changeView`, bands and colours
-  through the reactive options. `initialView` and `initialDate` are only read at mount and are
-  captured once here.
+  the calendar never navigates itself (no toolbar, no nav links), so there is no feedback loop: a
+  change of `date` or `span` is pushed with `changeView`, bands and colours through the reactive
+  options. `initialView` and `initialDate` are only read at mount and are captured once here. An
+  entry is dragged only where `draggable` allows it, along its row (`move` tells the caller).
 
   A tap on an empty cell asks for a new event in that row's calendar (`create`), under the same
   rules as in the standard views (composables/useDateClickGesture.ts).
@@ -31,7 +31,12 @@
 
 <script setup lang="ts">
 import { Temporal } from 'temporal-polyfill'
-import FullCalendar, { type CalendarOptions, type DateClickInfo } from '@fullcalendar/vue3'
+import FullCalendar, {
+  type CalendarOptions,
+  type DateClickInfo,
+  type EventDropInfo,
+  type EventResizeDoneInfo,
+} from '@fullcalendar/vue3'
 import interactionPlugin from '@fullcalendar/vue3/interaction'
 import deLocale from '@fullcalendar/vue3/locales/de'
 import enGbLocale from '@fullcalendar/vue3/locales/en-gb'
@@ -39,6 +44,8 @@ import classicTheme from '@fullcalendar/vue3/themes/classic'
 import adaptivePlugin from '@fullcalendar/vue3-scheduler/adaptive'
 import resourceTimeline from '@fullcalendar/vue3-scheduler/resource-timeline'
 import { locale, t } from '~/utils/i18n'
+import type { DroppedTimes } from '~/utils/writes/move'
+import { focusClickedEntry } from '~/utils/focus'
 import type { NewEventInput, SplitBand, SplitSpan } from '~/utils/calendar-state'
 import type { Category } from '../../shared/types/calendar'
 import {
@@ -69,12 +76,19 @@ const props = defineProps<{
   timeZone: string
   /** Given when the entries show a dot per category ("Category colours on events"). */
   categoryById?: ReadonlyMap<string, Category>
+  /**
+   * Given when entries may be dragged to another time (FR-36): whether the entry with this id may.
+   * The caller decides (a desktop pointer, the rights on the event); a row never changes.
+   */
+  draggable?: (eventId: string) => boolean
 }>()
 
 const emit = defineEmits<{
   select: [eventId: string]
   /** A new event was asked for on an empty cell: its time and the calendar of its row. */
   create: [preset: Partial<NewEventInput>]
+  /** An entry was dropped or resized: where it landed, and how to put it back. */
+  move: [eventId: string, dropped: DroppedTimes, revert: () => void]
 }>()
 
 const dateTap = useDateClickGesture<Partial<NewEventInput>>((preset) => emit('create', preset))
@@ -104,13 +118,41 @@ const layout = computed(() => splitLayoutFor(width.value, props.span))
 // The label has to fit the column minus the margins of its cell.
 const labelWidth = computed(() => layout.value.resourceColumnsWidth - 20)
 
-const data = computed(() => toTimelineData(props.bands, props.scheme, props.categoryById))
+// Dragging an entry along its row to another time (FR-36): only what the caller allows, never
+// into another row, and not while the page prints.
+const printing = ref(false)
+const dragOn = computed(() => props.draggable !== undefined && !printing.value)
+function withDrag<T extends { id: string }>(events: T[]): (T & { editable: boolean })[] {
+  return events.map((event) => ({
+    ...event,
+    editable: dragOn.value && (props.draggable?.(event.id) ?? false),
+  }))
+}
+
+/** The rows and entries for `scheme`, the entries draggable or not. */
+function timelineData(scheme: SplitColorScheme) {
+  const timeline = toTimelineData(props.bands, scheme, props.categoryById)
+  return { ...timeline, events: withDrag(timeline.events) }
+}
+
+const data = computed(() => timelineData(props.scheme))
+
 const dayWindow = computed(() =>
   splitDayWindow(
     props.bands.flatMap((band) => band.events),
     Temporal.PlainDate.from(props.date),
   ),
 )
+
+/** A drop or a resize: the caller saves the time it landed on (useEventMove.ts). */
+function onMoved(info: EventDropInfo | EventResizeDoneInfo) {
+  emit(
+    'move',
+    info.event.id,
+    { start: info.event.startStr, end: info.event.endStr, allDay: info.event.allDay },
+    info.revert,
+  )
+}
 
 // `adaptivePlugin`: the layout for paper while the page prints (composables/usePrinting.ts).
 const plugins = [classicTheme, resourceTimeline, interactionPlugin, adaptivePlugin]
@@ -130,7 +172,10 @@ const options = computed<CalendarOptions>(() => ({
   headerToolbar: false,
   firstDay: 1,
   height: 'auto',
-  editable: false,
+  editable: dragOn.value,
+  eventResourceEditable: false,
+  eventDrop: onMoved,
+  eventResize: onMoved,
   selectable: false,
   resources: data.value.resources,
   events: data.value.events,
@@ -144,6 +189,7 @@ const options = computed<CalendarOptions>(() => ({
   eventMinWidth: 44,
   eventClick: (info) => {
     dateTap.claim()
+    focusClickedEntry(info.el)
     emit('select', info.event.id)
   },
   dateClick: onDateClick,
@@ -151,9 +197,10 @@ const options = computed<CalendarOptions>(() => ({
 
 // Paper is light (composables/usePrinting.ts). The `scheme` prop follows only with the parent's
 // next update, after Firefox has taken its copy of the page, so the colours are passed on here.
-onPrintChange((printing) => {
-  const scheme = printing ? 'light' : props.scheme
-  const next = toTimelineData(props.bands, scheme, props.categoryById)
+onPrintChange((isPrinting) => {
+  printing.value = isPrinting
+  const scheme = isPrinting ? 'light' : props.scheme
+  const next = timelineData(scheme)
   calendar.value
     ?.getApi()
     .resetOptions({ colorScheme: scheme, resources: next.resources, events: next.events }, [

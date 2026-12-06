@@ -198,6 +198,8 @@ export const events: Readonly<Record<string, string>> = {
   'This cannot be undone.': 'Das lässt sich nicht rückgängig machen.',
   'Delete "{title}"?': '„{title}“ löschen?',
 
+  // Dragging an event to another time
+  'The event could not be moved': 'Der Termin konnte nicht verschoben werden',
   // Add event
   'Add event': 'Termin hinzufügen',
   'Create an event': 'Einen Termin erstellen',

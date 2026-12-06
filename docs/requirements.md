@@ -230,6 +230,10 @@ minimum:
   Choosing a result shows its date and opens the event.
 - **FR-35** A **date picker** jumps to any date: the shown period opens a month calendar, and a
   date chosen there shows the period that holds it, in the view type that is shown.
+- **FR-36** On a desktop (a mouse or a trackpad), an event the person may edit can be **dragged to
+  another time and resized** in the day, 5-day, week, month and split views; it stays in its
+  calendar. A repeating event first asks which events to change. Edit remains the way to change the
+  time with the keyboard and on a touch screen.
 
 ### 4.9 Third-party CalDAV access
 

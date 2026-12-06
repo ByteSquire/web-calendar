@@ -50,6 +50,7 @@
       <EventSheet />
       <AddEventModal />
       <SearchDialog />
+      <EventMoveDialogs />
       <SignInExpiredDialog v-if="live" />
     </template>
   </div>

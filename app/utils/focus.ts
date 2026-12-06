@@ -38,6 +38,19 @@ export function trackInputKind(): void {
   )
 }
 
+/**
+ * Gives the focus to a calendar entry that was clicked. A draggable entry (FR-36) does not take
+ * it by itself: FullCalendar keeps the mouse button's default action from it while it watches for
+ * a drag. The sheet that opens then returns the focus to the entry, not to whatever had it before.
+ */
+export function focusClickedEntry(element: HTMLElement): void {
+  const focusable = element.matches('[tabindex]')
+    ? element
+    : (element.closest<HTMLElement>('[tabindex]') ??
+      element.querySelector<HTMLElement>('[tabindex]'))
+  if (focusable && document.activeElement !== focusable) focusable.focus({ preventScroll: true })
+}
+
 /** Whether the person is using touch: the last input, or before any input the device's own say. */
 function usingTouch(): boolean {
   if (lastInput !== null) return lastInput === 'touch'

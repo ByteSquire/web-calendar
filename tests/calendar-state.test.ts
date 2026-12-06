@@ -934,3 +934,21 @@ describe('items hidden from the sidebar', () => {
     expect(state.isSidebarHidden('view', 'gone')).toBe(true)
   })
 })
+
+describe('moving an event in memory (demo mode)', () => {
+  it('gives the event the new time and leaves the others alone', () => {
+    const state = makeStore()
+    const [first, second] = state.events.value
+    state.moveEventInMemory(first!.id, {
+      start: '2026-11-02T08:00',
+      end: '2026-11-02T09:00',
+      allDay: false,
+    })
+    expect(state.events.value[0]).toMatchObject({
+      start: '2026-11-02T08:00',
+      end: '2026-11-02T09:00',
+      allDay: false,
+    })
+    expect(state.events.value[1]).toBe(second)
+  })
+})

@@ -26,6 +26,18 @@
       >
         <span class="hidden lg:inline">{{ t('Swap rows and columns') }}</span>
       </UButton>
+      <!-- What the rows are grouped by; the columns (calendars side by side) have no groups. An
+           icon below lg, as the swap button, with the choice still read out. -->
+      <USelect
+        v-if="!columns"
+        :model-value="grouping"
+        :items="groupingItems"
+        :aria-label="t('Group calendars')"
+        icon="i-lucide-group"
+        class="lg:min-w-36"
+        :ui="{ base: 'min-h-11', value: 'sr-only lg:not-sr-only', item: 'min-h-11 items-center' }"
+        @update:model-value="setGrouping($event as SplitGrouping)"
+      />
     </PeriodSwitcher>
 
     <SplitColumns
@@ -49,6 +61,7 @@
       :time-zone="timeZone"
       :category-by-id="categoryColorsShown ? categoryById : undefined"
       :draggable="draggable"
+      :groups="groups"
       @select="selectEvent"
       @create="openAddEvent"
       @move="onMoved"
@@ -72,7 +85,13 @@
 <script setup lang="ts">
 import { Temporal } from 'temporal-polyfill'
 import { SPLIT_SPANS } from '~/utils/calendar-state'
-import { t } from '~/utils/i18n'
+import { t, tv } from '~/utils/i18n'
+import {
+  SPLIT_GROUPINGS,
+  SPLIT_GROUPING_LABELS,
+  bandGroups,
+  type SplitGrouping,
+} from '~/utils/split-groups'
 import { splitColorScheme } from '~/utils/split-view'
 import type { DroppedTimes } from '~/utils/writes/move'
 
@@ -87,6 +106,8 @@ const {
   splitOrientation,
   splitSpan,
   visibleRange,
+  views,
+  isSidebarHidden,
 } = useCalendarState()
 // Calendars as columns and days as rows (SplitColumns), or the timeline with a row per calendar.
 const columns = computed(() => splitOrientation.value === 'columns')
@@ -96,6 +117,20 @@ const timeZone = useDisplayTimeZone()
 const today = computed(() => Temporal.Now.plainDateISO(timeZone.value))
 const colorMode = useColorMode()
 const scheme = computed(() => splitColorScheme(colorMode.value))
+
+// Grouping the rows (utils/split-groups.ts): kept in this browser; by view, the views of the
+// sidebar in its order, without the hidden ones.
+const { grouping, set: setGrouping } = useSplitGrouping()
+const groupingItems = computed(() =>
+  SPLIT_GROUPINGS.map((value) => ({ value, label: tv(SPLIT_GROUPING_LABELS[value]) })),
+)
+const groups = computed(() =>
+  bandGroups(
+    grouping.value,
+    splitBands.value.map((band) => band.calendar),
+    { views: views.value, isViewHidden: (id) => isSidebarHidden('view', id) },
+  ),
+)
 
 // Dragging an entry along its row to another time (FR-36): with a mouse or a trackpad, for the
 // entries that may be edited, not while a move is being saved (composables/useEventMove.ts).

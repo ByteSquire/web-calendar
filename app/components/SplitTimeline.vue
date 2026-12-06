@@ -46,6 +46,7 @@ import resourceTimeline from '@fullcalendar/vue3-scheduler/resource-timeline'
 import { locale, t } from '~/utils/i18n'
 import type { DroppedTimes } from '~/utils/writes/move'
 import { focusClickedEntry } from '~/utils/focus'
+import { groupLabel, originalId, type BandGroup } from '~/utils/split-groups'
 import type { NewEventInput, SplitBand, SplitSpan } from '~/utils/calendar-state'
 import type { Category } from '../../shared/types/calendar'
 import {
@@ -55,10 +56,12 @@ import {
 } from '~/utils/fullcalendar'
 import {
   splitDayWindow,
+  splitUsesVirtualization,
   splitLayoutFor,
   splitLayoutTier,
   splitViewName,
   splitViews,
+  groupTimelineData,
   toTimelineData,
   type SplitColorScheme,
 } from '~/utils/split-view'
@@ -81,6 +84,11 @@ const props = defineProps<{
    * The caller decides (a desktop pointer, the rights on the event); a row never changes.
    */
   draggable?: (eventId: string) => boolean
+  /**
+   * The headings each calendar is shown under, by calendar id (utils/split-groups.ts); none for
+   * no grouping. A calendar under several headings is a row under each.
+   */
+  groups?: ReadonlyMap<string, readonly BandGroup[]> | null
 }>()
 
 const emit = defineEmits<{
@@ -125,14 +133,17 @@ const dragOn = computed(() => props.draggable !== undefined && !printing.value)
 function withDrag<T extends { id: string }>(events: T[]): (T & { editable: boolean })[] {
   return events.map((event) => ({
     ...event,
-    editable: dragOn.value && (props.draggable?.(event.id) ?? false),
+    editable: dragOn.value && (props.draggable?.(originalId(event.id)) ?? false),
   }))
 }
 
-/** The rows and entries for `scheme`, the entries draggable or not. */
+/** The rows and entries for `scheme`, under their groups, the entries draggable or not. */
 function timelineData(scheme: SplitColorScheme) {
-  const timeline = toTimelineData(props.bands, scheme, props.categoryById)
-  return { ...timeline, events: withDrag(timeline.events) }
+  const grouped = groupTimelineData(
+    toTimelineData(props.bands, scheme, props.categoryById),
+    props.groups ?? null,
+  )
+  return { ...grouped, events: withDrag(grouped.events) }
 }
 
 const data = computed(() => timelineData(props.scheme))
@@ -148,7 +159,7 @@ const dayWindow = computed(() =>
 function onMoved(info: EventDropInfo | EventResizeDoneInfo) {
   emit(
     'move',
-    info.event.id,
+    originalId(info.event.id),
     { start: info.event.startStr, end: info.event.endStr, allDay: info.event.allDay },
     info.revert,
   )
@@ -172,6 +183,8 @@ const options = computed<CalendarOptions>(() => ({
   headerToolbar: false,
   firstDay: 1,
   height: 'auto',
+  // Many rows: only those near the screen are drawn (utils/split-view.ts).
+  virtualization: splitUsesVirtualization(data.value.resources.length),
   editable: dragOn.value,
   eventResourceEditable: false,
   eventDrop: onMoved,
@@ -179,8 +192,19 @@ const options = computed<CalendarOptions>(() => ({
   selectable: false,
   resources: data.value.resources,
   events: data.value.events,
-  // Rows follow the sidebar's calendar order, not FullCalendar's default order by id.
-  resourceOrder: 'sortIndex',
+  // Rows follow the sidebar's calendar order, not FullCalendar's default order by id; grouped,
+  // under headings in the order of their groups (`groupValue` sorts as they should come).
+  resourceOrder: props.groups ? 'group,sortIndex' : 'sortIndex',
+  ...(props.groups
+    ? ({
+        resourceGroupField: 'group',
+        resourceGroupHeaderContent: (arg) => groupLabel(String(arg.fieldValue)),
+        // FullCalendar folds a group from a mouse-only toggle (no tab stop, hidden from screen
+        // readers); the groups stay open instead, so everyone sees the same rows.
+        resourceExpanderClass: 'split-expander',
+        resourceGroupHeaderInnerClass: 'split-group-label',
+      } satisfies CalendarOptions)
+    : {}),
   resourceColumns: [{ field: 'title', headerContent: t('Calendar') }],
   resourceColumnsWidth: layout.value.resourceColumnsWidth,
   resourceCellContent: splitLabelContent,
@@ -190,7 +214,7 @@ const options = computed<CalendarOptions>(() => ({
   eventClick: (info) => {
     dateTap.claim()
     focusClickedEntry(info.el)
-    emit('select', info.event.id)
+    emit('select', originalId(info.event.id))
   },
   dateClick: onDateClick,
 }))
@@ -214,7 +238,7 @@ function onDateClick(info: DateClickInfo) {
   dateTap.hit({
     ...addEventPresetForClick(info.dateStr, info.allDay),
     // The row is the calendar: a new event starts in it.
-    ...(info.resource ? { calendarId: info.resource.id } : {}),
+    ...(info.resource ? { calendarId: originalId(info.resource.id) } : {}),
   })
 }
 
@@ -260,6 +284,30 @@ watch(
 
 @media (min-width: 768px) {
   .split-timeline .split-label {
+    font-size: 0.875rem;
+  }
+}
+
+/* No folding of groups (see `resourceExpanderClass`): the toggle goes with the indent that holds
+ * it, so the heading has the whole column. FullCalendar's own rule shows them as flex. */
+.split-timeline .split-expander,
+.split-timeline [role='rowheader'] > div > div:has(> .split-expander) {
+  display: none !important;
+}
+
+/* A group heading wraps in the calendar column as a calendar label does, so "Shared with me"
+ * stays readable on a phone; FullCalendar keeps it on one line. */
+.split-timeline .split-group-label {
+  /* The heading cell has less margin than a calendar's cell. */
+  max-width: calc(var(--split-label-width) + 8px);
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+  font-size: 0.75rem;
+}
+
+@media (min-width: 768px) {
+  .split-timeline .split-group-label {
     font-size: 0.875rem;
   }
 }

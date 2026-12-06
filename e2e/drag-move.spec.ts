@@ -121,3 +121,42 @@ test('in the split view an entry moves along its row to another day', async ({ p
   await expect.poll(() => label(page, 'Design review')).toContain('Thu, 29 Oct')
   await expect.poll(() => label(page, 'Design review')).toContain('Calendar Team')
 })
+
+test('a copy of a calendar under several views moves the event itself', async ({ page }) => {
+  await openApp(page)
+  await switchView(page, 'Split')
+  await page.getByRole('combobox', { name: 'Group calendars' }).click()
+  await page.getByRole('option', { name: 'By view' }).click()
+  const split = page.locator('.split-view')
+  const copies = split.getByText('Design review')
+  await expect(copies).not.toHaveCount(1)
+  const count = await copies.count()
+  const entry = copies.nth(1)
+  const box = (await entry.boundingBox())!
+  const dayWidth = await split.evaluate((el) => {
+    const xs = [
+      ...new Set(
+        [...el.querySelectorAll('[data-date]')].map((c) => Math.round(c.getBoundingClientRect().x)),
+      ),
+    ].sort((a, b) => a - b)
+    return xs.length > 1 ? xs[1]! - xs[0]! : 0
+  })
+  await drag(page, { x: box.x + 6, y: box.y + box.height / 2 }, { x: dayWidth, y: 0 })
+  // Every copy follows, as the event moved; none stays behind.
+  await expect(copies).toHaveCount(count)
+  await expect
+    .poll(
+      async () =>
+        new Set(
+          await copies.evaluateAll((els) =>
+            els.map((e) => Math.round(e.getBoundingClientRect().x)),
+          ),
+        ).size,
+    )
+    .toBe(1)
+  await expect
+    .poll(async () => (await copies.first().boundingBox())!.x)
+    .toBeGreaterThan(box.x + dayWidth / 2)
+  await switchView(page, 'Week')
+  await expect.poll(() => label(page, 'Design review')).toContain('Thu, 29 Oct')
+})

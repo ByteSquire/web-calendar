@@ -102,7 +102,9 @@ out). Views appear at the **top of the sidebar**.
   its **own horizontal band/row** (stacked), so multiple calendars are displayed
   **without overlapping** — the primary mechanism for readability with many
   calendars. A band that is **empty for the current view** may be **hidden** to
-  save space.
+  save space. Each person may **group the bands** under headings: by **kind** (mine, groups,
+  shared with me, subscriptions, other accounts, resources), by **owner** or by **view** (a
+  calendar in several views is shown under each); the choice is kept in their browser.
 
 ### 4.2 Calendar sources
 

@@ -6,6 +6,7 @@ import { SPLIT_SPANS, type SplitBand, type SplitSpan } from './calendar-state'
 import { STATUS_LABELS } from './event-display'
 import { BASE_CALENDAR_OPTIONS, shownCategories } from './fullcalendar'
 import { t, tc, tv } from './i18n'
+import { copyId, groupValue, type BandGroup } from './split-groups'
 
 // ---- Colour ----
 
@@ -102,6 +103,8 @@ export interface TimelineResource {
     color: string
     /** Position in the band list; FullCalendar sorts by id and title unless told otherwise. */
     sortIndex: number
+    /** The group the row is under (`groupValue`, utils/split-groups.ts), when grouped. */
+    group?: string
   }
 }
 
@@ -183,6 +186,40 @@ export function toTimelineData(
     events: bands.flatMap((band) =>
       band.events.map((event) => toTimelineEvent(event, band.calendar, scheme, categoryById)),
     ),
+  }
+}
+
+/**
+ * The rows and entries under their groups (utils/split-groups.ts). A calendar under several groups
+ * becomes a row under each, with its entries in each, as copies with ids of their own (`copyId`).
+ */
+export function groupTimelineData(
+  data: { resources: TimelineResource[]; events: TimelineEvent[] },
+  groups: ReadonlyMap<string, readonly BandGroup[]> | null,
+): { resources: TimelineResource[]; events: TimelineEvent[] } {
+  if (!groups) return data
+  const of = (calendarId: string) => groups.get(calendarId) ?? []
+  return {
+    resources: data.resources.flatMap((resource) => {
+      const all = of(resource.id)
+      // A calendar the groups leave out stays a row of its own, without a heading.
+      if (all.length === 0) return [resource]
+      return all.map((group) => ({
+        ...resource,
+        id: all.length > 1 ? copyId(resource.id, group) : resource.id,
+        extendedProps: { ...resource.extendedProps, group: groupValue(group) },
+      }))
+    }),
+    events: data.events.flatMap((event) => {
+      const all = of(event.resourceId)
+      return all.length > 1
+        ? all.map((group) => ({
+            ...event,
+            id: copyId(event.id, group),
+            resourceId: copyId(event.resourceId, group),
+          }))
+        : [event]
+    }),
   }
 }
 
@@ -271,6 +308,20 @@ const LAYOUTS: Record<SplitLayoutTier, Record<SplitSpan, SplitLayout>> = {
   phone: layoutsOf('phone'),
   compact: layoutsOf('compact'),
   desktop: layoutsOf('desktop'),
+}
+
+/**
+ * From this many bands on, the timeline draws only the bands and columns near what is on screen
+ * (FullCalendar's `virtualization`). It keeps a split view of many calendars quick; printing draws
+ * them all regardless (the print layout turns it off). Below it every band is in the page, so a
+ * screen reader reading the table and the browser's find reach all of them, as they do not reach a
+ * band that is not drawn yet.
+ */
+export const SPLIT_VIRTUAL_MIN_BANDS = 50
+
+/** Whether a timeline of `bands` rows draws only what is near the screen. */
+export function splitUsesVirtualization(bands: number): boolean {
+  return bands >= SPLIT_VIRTUAL_MIN_BANDS
 }
 
 /**

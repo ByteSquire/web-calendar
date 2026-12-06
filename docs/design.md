@@ -1692,6 +1692,28 @@ Built on the **GroupOffice** baseline (FR-21…FR-25), mobile-friendly (FR-20).
   the date navigation from 1024 px and in the top bar's first row below that, so it adds no element.
   The period is still announced politely after each step, by a live region beside the button (a
   button that is a live region would announce its whole name on each change). Days are 44 px.
+- **Split view with many calendars**: from 50 bands on (`SPLIT_VIRTUAL_MIN_BANDS`,
+  `utils/split-view.ts`) the timeline draws only the bands and columns near the screen
+  (FullCalendar's `virtualization`); with 140 bands about a fifth of them are in the page. Printing
+  is not affected: the print layout draws every band (checked with 140 bands: the same rows,
+  entries and PDF with and without it). Below the threshold it stays off on purpose: a band that is
+  not drawn is not in the page, so a screen reader reading the table and the browser's find reach
+  only the bands near the screen. The columns orientation (SplitColumns) is the app's own and draws
+  every calendar.
+- **Split view groups** (FR-6): a select beside "Swap rows and columns" groups the rows by kind,
+  owner or view, or not at all (`utils/split-groups.ts`, `useSplitGrouping`, kept in this browser
+  like "Category colours on events"). Why a new element: the choice belongs to the split view and
+  is used while looking at it; the period bar already holds the split view's own control, and the
+  sidebar or the `⋮` menu would put it a screen away on a phone. Rows only: calendars side by side
+  (columns) have no headings. The headings are FullCalendar's resource groups
+  (`resourceGroupField`; the value sorts as `0003:label`, and `resourceGroupHeaderContent` shows the
+  label). By view, a calendar in several views is a row under each (views hidden from the sidebar
+  are no group), so a view's group is as complete as the view; each copy has an id of its own
+  (`copyId`), and a click, a tap on an empty cell or a drag on a copy acts on the calendar or event
+  itself (`originalId`). By owner, the own calendars come first, then other people's in
+  alphabetical order, then the rest by kind. The groups do not fold: FullCalendar's fold toggle is
+  a mouse-only `span` hidden from screen readers, so it is hidden (`resourceExpanderClass`) rather
+  than offered to some people only. Printing shows the headings.
 - **Drag to move** (FR-36): on a desktop pointer (`(hover: hover) and (pointer: fine)`,
   `useFinePointer`) an event moves by dragging and resizes from its end, in the day, 5-day, week
   and month views and along its row in the split view (`eventResourceEditable: false`): the time

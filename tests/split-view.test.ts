@@ -28,6 +28,8 @@ import {
   toTimelineEvent,
   toTimelineResource,
   type SplitColorScheme,
+  SPLIT_VIRTUAL_MIN_BANDS,
+  splitUsesVirtualization,
 } from '../app/utils/split-view'
 import type { Calendar, CalendarEvent, EventStatus } from '../shared/types/calendar'
 
@@ -635,5 +637,14 @@ describe('SplitTimeline', () => {
     // The hour labels read 19:00 20:00 21:00 and end at 21:00, the last slot before 22:00.
     expect(wrapper.text()).toMatch(/20:0021:00(?!\d)/)
     expect(wrapper.text()).not.toContain('20:0021:0022:00')
+  })
+})
+
+describe('drawing only the bands near the screen', () => {
+  it('starts at the threshold, so a usual split view has every band in the page', () => {
+    expect(splitUsesVirtualization(0)).toBe(false)
+    expect(splitUsesVirtualization(SPLIT_VIRTUAL_MIN_BANDS - 1)).toBe(false)
+    expect(splitUsesVirtualization(SPLIT_VIRTUAL_MIN_BANDS)).toBe(true)
+    expect(splitUsesVirtualization(500)).toBe(true)
   })
 })

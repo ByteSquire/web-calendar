@@ -59,6 +59,11 @@
   "engines": {
     "node": "^24.15.0"
   },
+  "overrides": {
+    "archiver-utils": {
+      "glob": "^13.0.6"
+    }
+  },
   "allowScripts": {
     "esbuild@0.28.2": true,
     "unrs-resolver@1.12.2": true

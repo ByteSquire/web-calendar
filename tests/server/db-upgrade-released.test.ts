@@ -10,6 +10,7 @@ import { createFilter, listFilters } from '../../server/db/filters'
 import { openDatabase } from '../../server/db/connection'
 import { isGroupManager, listGroupMembers } from '../../server/db/groups'
 import { loadMigrationsFromDir, runMigrations, type Migration } from '../../server/db/migrate'
+import { getResource } from '../../server/db/resources'
 import { findUserBySub, setUserSidebarHidden, setUserSidebarOrder } from '../../server/db/users'
 import { appliedMigrations, upgradeDatabase } from '../../server/db/upgrade'
 
@@ -92,7 +93,7 @@ function expectHealthy(database: Database.Database): void {
 }
 
 describe('the migrations that were released', () => {
-  it.each(['v0.1.0', 'v0.2.0', 'v0.2.1', 'v0.3.0', 'v0.4.0', 'v0.6.0'])(
+  it.each(['v0.1.0', 'v0.2.0', 'v0.2.1', 'v0.3.0', 'v0.4.0', 'v0.6.0', 'v0.7.0'])(
     'are unchanged: %s',
     (tag) => {
       // A migration that a database has applied is never edited (the runner goes by name and would not
@@ -109,7 +110,15 @@ describe('the migrations that were released', () => {
 
   it('are all there, and no number is used twice', () => {
     const names = current().map((migration) => migration.name)
-    for (const migration of frozen('v0.1.0', 'v0.2.0', 'v0.2.1', 'v0.3.0', 'v0.4.0', 'v0.6.0')) {
+    for (const migration of frozen(
+      'v0.1.0',
+      'v0.2.0',
+      'v0.2.1',
+      'v0.3.0',
+      'v0.4.0',
+      'v0.6.0',
+      'v0.7.0',
+    )) {
       expect(names).toContain(migration.name)
     }
     const numbers = names.map((name) => name.slice(0, 3))
@@ -373,5 +382,23 @@ describe('updating from v0.6.0 (001 to 015)', () => {
       'view:2',
     ])
     expect(findUserBySub(db, 'sub-bob')!.sidebarHidden).toEqual([])
+  })
+})
+
+describe('updating from v0.7.0 (001 to 016)', () => {
+  it('finds nothing to do, keeps every row, and the code reads whether bookings need approval', () => {
+    leftBy('v0.1.0', 'v0.2.0', 'v0.2.1', 'v0.3.0', 'v0.4.0', 'v0.6.0', 'v0.7.0')
+    db = openDatabase(path)
+    const before = snapshot(db)
+    expect(appliedMigrations(db)).toHaveLength(15)
+
+    // A later release adds its migrations here, like the tests above.
+    expect(upgradeDatabase(db, path, current())).toEqual({ applied: [], backup: null })
+    expectKept(before, db)
+    expectHealthy(db)
+
+    // Room A books without approval, the Van keeps it
+    expect(getResource(db, 1)!.requires_approval).toBe(0)
+    expect(getResource(db, 2)!.requires_approval).toBe(1)
   })
 })

@@ -115,14 +115,15 @@ and client renders match.
   page scroll, tap targets ≥ 44 px, no hover-only actions, split view readable.
   Full details are in `docs/design.md` §9 and §13.
 
-### Known issues / security status (as of 2026-11-01)
+### Known issues / security status (as of 2026-12-06)
 
-- `npm run audit:prod` allows three advisories, each with its reason in `scripts/audit-prod.mjs`:
-  `glob`, `minimatch` and `deepmerge`. They sit in the build tools of Nuxt (nitropack,
-  `@vercel/nft`, archiver), not in `.output/server`, and npm's own fix for them is a downgrade of
-  Nuxt to 4.1.3. Do **not** run `npm audit fix --force`. `npm audit fix` without `--force` is safe;
-  the `node-forge` advisories of October were cleared that way. Re-check on every Nuxt release.
-- The project is on **Nuxt 4.6.3** (latest stable). Nuxt 5 is still in development
+- `npm run audit:prod` allows no advisory, and npm reports none (v0.7.0). Two `overrides` in
+  `package.json` keep the build tools of Nuxt on fixed versions their own ranges do not reach:
+  `tar` 8 for `@mapbox/node-pre-gyp` (under `@vercel/nft`) and `readdir-glob` 4, with a fixed
+  `minimatch`, for archiver; neither is in `.output/server`. Drop each once upstream takes the fixed
+  version. Do **not** run `npm audit fix --force` (it downgrades Nuxt). `npm audit fix` without
+  `--force` is safe. Re-check on every Nuxt release.
+- The project is on **Nuxt 4.7.1** (latest stable). Nuxt 5 is still in development
   and only available via the opt-in `future.compatibilityVersion: 5` flag from
   Nuxt 4.2+ — not recommended for this project yet. When Nuxt 5 reaches stable,
   upgrade and re-run `npm audit`.
@@ -402,9 +403,9 @@ that start or connect the test stack run on the **host**; everything else runs i
    from `dev/spike-s1/.local/`, which the container sees through the workspace mount. Disconnect
    before `down`: Docker does not remove a network while a container is still in it.
 
-**Pass:** every command above exits 0, and `audit:prod` reports only the three known advisories
-(`glob`, `minimatch` and `deepmerge`, see Known issues). Any other advisory makes it exit 1; exit 2
-means the audit could not run, which is a fail too.
+**Pass:** every command above exits 0, and `audit:prod` reports no advisory that is not on its
+allow-list (empty today, see Known issues). Any other advisory makes it exit 1; exit 2 means the
+audit could not run, which is a fail too.
 
 When GG Coder runs these checks it needs the maintainer's approval each time; it does not start a
 full run on its own.
@@ -429,7 +430,7 @@ Once:
 
 Each release:
 
-1. Set `version` in `package.json` (here `0.6.0`), run the
+1. Set `version` in `package.json` (here `0.7.0`), run the
    [release checks](#release-checks-run-on-your-machine) and commit. If the release has migrations
    that no earlier release had, freeze them for the upgrade tests
    (`tests/server/fixtures/released/README.md`).

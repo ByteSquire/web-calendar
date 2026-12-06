@@ -8,7 +8,8 @@ import {
   run,
 } from '../../scripts/audit-prod.mjs'
 
-// `npm audit --omit=dev --json` of 2026-11-01, trimmed to the fields the script reads.
+// `npm audit --omit=dev --json` of 2026-11-01, trimmed to the fields the script reads. The tests
+// judge it with that day's allow-list (KNOWN); the script's own list is empty since v0.7.0.
 function advisory(source: number, name: string, ghsa: string, severity: string, title: string) {
   return {
     source,
@@ -57,23 +58,45 @@ function report(...advisories: ReturnType<typeof advisory>[]) {
 
 const TODAY = report(GLOB, DEEPMERGE, MINIMATCH)
 
+// The allow-list of 2026-11-01, which matched that report. ALLOWED itself is empty since v0.7.0.
+const KNOWN = [
+  { id: 'GHSA-3g3m-2fjr-6pw4', name: 'glob', reason: 'build time only' },
+  { id: 'GHSA-gcqx-w48m-w2h4', name: 'deepmerge', reason: 'build time only' },
+  { id: 'GHSA-g3hv-75wg-m249', name: 'minimatch', reason: 'build time only' },
+]
+
+/** evaluateAudit with the allow-list of 2026-11-01, unless the options give another. */
+const judge = (value: unknown, options: Parameters<typeof evaluateAudit>[1] = {}) =>
+  evaluateAudit(value, { allowed: KNOWN, ...options })
+
 function call(audit: () => string, argv: string[] = []) {
   const out: string[] = []
   const err: string[] = []
-  const code = run(argv, { out: (t) => out.push(t), err: (t) => err.push(t), audit })
+  const code = run(argv, {
+    out: (t) => out.push(t),
+    err: (t) => err.push(t),
+    audit,
+    allowed: KNOWN,
+  })
   return { code, out: out.join('\n'), err: err.join('\n') }
 }
 
 const json = (value: unknown) => () => JSON.stringify(value)
 
 describe('the allow-list', () => {
-  it('holds the three advisories npm reports today, each with a reason', () => {
-    expect(ALLOWED.map((entry) => [entry.id, entry.name])).toEqual([
-      ['GHSA-3g3m-2fjr-6pw4', 'glob'],
-      ['GHSA-gcqx-w48m-w2h4', 'deepmerge'],
-      ['GHSA-g3hv-75wg-m249', 'minimatch'],
+  it('is empty: npm reports no advisory for the production dependencies', () => {
+    expect(ALLOWED).toEqual([])
+  })
+
+  it('is what the script uses when none is given', () => {
+    expect(evaluateAudit(TODAY).judged.map((a) => a.status)).toEqual([
+      'blocking',
+      'blocking',
+      'blocking',
     ])
-    for (const entry of ALLOWED) expect(entry.reason.length).toBeGreaterThan(40)
+    const out: string[] = []
+    const code = run([], { out: (t) => out.push(t), err: () => {}, audit: json(TODAY) })
+    expect(code).toBe(1)
   })
 })
 
@@ -95,7 +118,7 @@ describe('advisoriesOf', () => {
     both.vulnerabilities.fork = { name: 'glob-fork', severity: 'high', via: [fork] }
     expect(advisoriesOf(both).map((a) => a.name)).toEqual(['glob', 'glob-fork'])
     // The allow-list names the package, so only the allowed one is let through.
-    const status = Object.fromEntries(evaluateAudit(both).judged.map((a) => [a.name, a.status]))
+    const status = Object.fromEntries(judge(both).judged.map((a) => [a.name, a.status]))
     expect(status).toEqual({ glob: 'allowed', 'glob-fork': 'blocking' })
   })
 
@@ -113,9 +136,9 @@ describe('advisoriesOf', () => {
 
 describe('evaluateAudit', () => {
   const statuses = (value: unknown, minSeverity?: string) =>
-    Object.fromEntries(evaluateAudit(value, { minSeverity }).judged.map((a) => [a.name, a.status]))
+    Object.fromEntries(judge(value, { minSeverity }).judged.map((a) => [a.name, a.status]))
 
-  it('allows all three advisories of today’s report', () => {
+  it('allows all three advisories of the report of 2026-11-01', () => {
     expect(statuses(TODAY)).toEqual({
       glob: 'allowed',
       deepmerge: 'allowed',
@@ -131,7 +154,7 @@ describe('evaluateAudit', () => {
 
   it('matches by advisory id: a second advisory for glob is new', () => {
     const second = advisory(2, 'glob', 'GHSA-xxxx-yyyy-zzzz', 'high', 'another one')
-    const judged = evaluateAudit(report(GLOB, second)).judged
+    const judged = judge(report(GLOB, second)).judged
     expect(judged.map((a) => [a.id, a.status])).toEqual([
       ['GHSA-3g3m-2fjr-6pw4', 'allowed'],
       ['GHSA-xxxx-yyyy-zzzz', 'blocking'],
@@ -170,23 +193,23 @@ describe('evaluateAudit', () => {
   })
 
   it('names an allowed advisory npm no longer reports', () => {
-    expect(evaluateAudit(report(DEEPMERGE)).stale.map((entry) => entry.id)).toEqual([
+    expect(judge(report(DEEPMERGE)).stale.map((entry) => entry.id)).toEqual([
       'GHSA-3g3m-2fjr-6pw4',
       'GHSA-g3hv-75wg-m249',
     ])
-    expect(evaluateAudit(TODAY).stale).toEqual([])
+    expect(judge(TODAY).stale).toEqual([])
   })
 
   it('throws for npm’s error report and for an unknown threshold', () => {
     expect(() =>
-      evaluateAudit({ error: { code: 'ENOTFOUND', summary: 'request to the registry failed' } }),
+      judge({ error: { code: 'ENOTFOUND', summary: 'request to the registry failed' } }),
     ).toThrow('npm audit failed: ENOTFOUND request to the registry failed')
-    expect(() => evaluateAudit(TODAY, { minSeverity: 'severe' })).toThrow('unknown severity')
+    expect(() => judge(TODAY, { minSeverity: 'severe' })).toThrow('unknown severity')
   })
 
   it('takes another allow-list', () => {
     const own = [{ id: 'GHSA-gcqx-w48m-w2h4', name: 'deepmerge', reason: 'build time only' }]
-    const result = evaluateAudit(TODAY, { allowed: own })
+    const result = judge(TODAY, { allowed: own })
     expect(Object.fromEntries(result.judged.map((a) => [a.name, a.status]))).toEqual({
       glob: 'blocking',
       deepmerge: 'allowed',
@@ -197,7 +220,7 @@ describe('evaluateAudit', () => {
 
 describe('formatAudit', () => {
   it('writes a line per advisory and the verdict', () => {
-    const text = formatAudit(evaluateAudit(TODAY), 'info')
+    const text = formatAudit(judge(TODAY), 'info')
     expect(text).toContain('allowed        moderate  glob: Glob: AbortSignal cancellation bypass')
     expect(text).toContain('allowed        low       deepmerge: deepmerge mergeObject()')
     expect(text.split('\n').at(-1)).toBe('audit:prod: no advisory that is not allowed (3 reported)')
@@ -205,7 +228,7 @@ describe('formatAudit', () => {
 
   it('links the new advisories in the verdict', () => {
     const fresh = advisory(4, 'jose', 'GHSA-aaaa-bbbb-cccc', 'high', 'new')
-    const text = formatAudit(evaluateAudit(report(fresh)), 'info')
+    const text = formatAudit(judge(report(fresh)), 'info')
     expect(text).toContain('NEW')
     expect(text.split('\n').at(-1)).toBe(
       'audit:prod: 1 advisory(ies) that are not allowed: https://github.com/advisories/GHSA-aaaa-bbbb-cccc',
@@ -214,19 +237,19 @@ describe('formatAudit', () => {
 
   it('marks an advisory below a threshold that was set on purpose', () => {
     const fresh = advisory(5, 'jose', 'GHSA-low0-low0-low0', 'low', 'new and low')
-    const text = formatAudit(evaluateAudit(report(fresh), { minSeverity: 'high' }), 'high')
+    const text = formatAudit(judge(report(fresh), { minSeverity: 'high' }), 'high')
     expect(text).toContain('below high     low       jose: new and low')
   })
 
   it('tells the operator to drop a stale entry', () => {
-    expect(formatAudit(evaluateAudit(report()), 'info')).toContain(
+    expect(formatAudit(judge(report()), 'info')).toContain(
       'npm no longer reports GHSA-3g3m-2fjr-6pw4 (glob): remove it from ALLOWED',
     )
   })
 })
 
 describe('run', () => {
-  it('exits 0 for today’s report', () => {
+  it('exits 0 for the report of 2026-11-01 and its allow-list', () => {
     const result = call(json(TODAY))
     expect(result.code).toBe(0)
     expect(result.out).toContain('glob')

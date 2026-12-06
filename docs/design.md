@@ -2535,9 +2535,12 @@ off, which the reconcile already ignores; a calendar owned by a member and named
   Phase 2 wires the API.
 - **Dependency audit** — the S3 baseline showed 7 low and 1 high findings in the Nuxt/Nitro chain
   (`node-forge` via `listhen`). Updated 2026-11-01 (Nuxt 4.6.3, `npm audit fix`): the `node-forge`
-  and `esbuild` advisories are gone; `audit:prod` allows `glob`, `minimatch` and `deepmerge`, all
-  in build tools and absent from `.output/server`. Do not run `npm audit fix --force` (it
-  downgrades Nuxt). Re-check on every upstream release.
+  and `esbuild` advisories are gone; `audit:prod` allowed `glob`, `minimatch` and `deepmerge`, all
+  in build tools and absent from `.output/server`. Since v0.7.0 it allows nothing: Nuxt 4.7 cleared
+  those three, and `overrides` give the build tools fixed `tar` (8, for `@mapbox/node-pre-gyp`) and
+  `readdir-glob` (4, for archiver, with a fixed `minimatch`); drop them once upstream takes the
+  fixes. Do not run `npm audit fix --force` (it downgrades Nuxt). Re-check on every upstream
+  release.
 - **Quality tooling** — Vite+ was removed on 2026-10-29 (too new: it forced `vite`
   to a fork through `overrides`). Replacement: ESLint 10 (`@nuxt/eslint`) +
   Prettier (single quotes, no semicolons, 100 columns) + `nuxt typecheck`, with
@@ -2591,7 +2594,7 @@ off, which the reconcile already ignores; a calendar owned by a member and named
   `docs/security-review-2026-11-01.md`) — done: the first review's
   findings, a key id on app-token hashes with rotation, IPv6 /64 grouping in the login throttle,
   the Radicale usage report, gateway tests against the production build
-  (`npm run test:gateway:prod`), `npm run audit:prod` (three known advisories allowed) and a
+  (`npm run test:gateway:prod`), `npm run audit:prod` (no advisory allowed since v0.7.0) and a
   live key rotation test against Kanidm. Phase 3: the audit log, `requireAdmin` with a rate limit,
   the sharing writer with its pre-check, the group file writer and the groups import and the resource blocks are built (unit and
   e2e tests pass; §8). Open: the dependency audit on each Nuxt release; the public view and its

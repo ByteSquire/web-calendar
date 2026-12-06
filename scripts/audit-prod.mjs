@@ -10,10 +10,12 @@
 // Exit codes: 0 nothing new, 1 an advisory that is not allowed, 2 the audit could not be read (no
 // network, no lockfile, unexpected output): an audit that did not run must not pass.
 //
-// Anything new fails, whatever its severity. npm reports three advisories today (below), each of
-// them listed in ALLOWED with the reason it is accepted: none has a fix short of a major version
-// the build tools do not take or a downgrade of Nuxt (design §12: no `npm audit fix --force`). `--min-severity` loosens the check on purpose: advisories below
-// it are listed, but do not fail.
+// Anything new fails, whatever its severity. npm reports no advisory today, so ALLOWED is empty: the
+// glob, minimatch and deepmerge advisories it held are gone with Nuxt 4.7, and the tar and
+// minimatch ones of the build tools are fixed through `overrides` in package.json (v0.7.0). An
+// advisory that has no fix short of a major version the build tools do not take or a downgrade of
+// Nuxt (design §12: no `npm audit fix --force`) goes into ALLOWED with its reason.
+// `--min-severity` loosens the check on purpose: advisories below it are listed, but do not fail.
 //
 // No dependencies. The functions are exported for tests/scripts/audit-prod.test.ts.
 import { spawnSync } from 'node:child_process'
@@ -21,36 +23,10 @@ import { pathToFileURL } from 'node:url'
 
 /**
  * Advisories the project knows and accepts (security review I1; README "Known issues"). Each needs
- * a reason; one that npm stops reporting is mentioned, so the entry can go.
+ * a reason; one that npm stops reporting is mentioned, so the entry can go. None today.
  * @type {{ id: string, name: string, reason: string }[]}
  */
-export const ALLOWED = [
-  {
-    id: 'GHSA-3g3m-2fjr-6pw4',
-    name: 'glob',
-    reason:
-      'glob lets an AbortSignal cancellation be bypassed after a timeout. It is used at build ' +
-      'time (nitropack, @vercel/nft, archiver); .output/server does not contain it. The patched ' +
-      'major is not taken by those tools, and the fix npm offers is a downgrade of Nuxt.',
-  },
-  {
-    id: 'GHSA-gcqx-w48m-w2h4',
-    name: 'deepmerge',
-    reason:
-      'Prototype poisoning in deepmerge, which the build tools of Nuxt use to merge their own ' +
-      'configuration; it is not part of the production server (security review I1). Fixing it ' +
-      'means downgrading Nuxt.',
-  },
-  {
-    id: 'GHSA-g3hv-75wg-m249',
-    name: 'minimatch',
-    reason:
-      'Denial of service in minimatch through glob patterns that amplify. Build and lint tools ' +
-      'read those patterns from the project’s own files; .output/server does not contain ' +
-      'minimatch. The patched major is not taken by those tools, and the fix npm offers is a ' +
-      'downgrade of Nuxt.',
-  },
-]
+export const ALLOWED = []
 
 export const SEVERITIES = ['info', 'low', 'moderate', 'high', 'critical']
 export const DEFAULT_MIN_SEVERITY = 'info'
@@ -159,8 +135,8 @@ export function formatAudit(result, minSeverity) {
 /**
  * Runs the audit and judges it.
  * @param {string[]} argv
- * @param {{ out: (text: string) => void, err: (text: string) => void, audit?: () => string }} io
- *   `audit` returns the JSON text of `npm audit --omit=dev --json`
+ * @param {{ out: (text: string) => void, err: (text: string) => void, audit?: () => string, allowed?: typeof ALLOWED }} io
+ *   `audit` returns the JSON text of `npm audit --omit=dev --json`; `allowed` replaces ALLOWED
  * @returns {number} the exit code
  */
 export function run(argv, io) {
@@ -179,7 +155,7 @@ export function run(argv, io) {
   }
   try {
     const text = (io.audit ?? npmAudit)()
-    const result = evaluateAudit(JSON.parse(text), { minSeverity })
+    const result = evaluateAudit(JSON.parse(text), { minSeverity, allowed: io.allowed })
     io.out(formatAudit(result, minSeverity))
     return result.judged.some((advisory) => advisory.status === 'blocking') ? 1 : 0
   } catch (error) {

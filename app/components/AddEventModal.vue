@@ -52,6 +52,7 @@
           v-model="chosenResources"
           :offered="bookable"
           :note="isSeries && chosenResources.length > 0 ? tv(SERIES_NOTE) : ''"
+          :warnings="isSeries ? [] : conflicts.lines.value"
           :disabled="pending"
         />
       </form>
@@ -95,6 +96,7 @@ import {
   validateEventForm,
   type EventForm,
 } from '~/utils/writes/event-form'
+import { describeBooked } from '~/utils/resources/booking-flow'
 import { slotOf } from '~/utils/resources/slot'
 import { SUCCESS_TITLES } from '~/utils/writes/messages'
 import { writableCalendars } from '~/utils/writes/rules'
@@ -158,6 +160,12 @@ const bookNow = ref(true)
 /** The event is saved but a resource was refused: the form only says so, saving again would double it. */
 const saved = ref(false)
 const isSeries = computed(() => form.value.repeat !== 'none')
+// What already takes the chosen time of a chosen resource; a series books nothing, so it is not asked.
+const conflicts = useSlotConflicts({
+  chosen: () =>
+    isSeries.value ? [] : bookable.value.filter((item) => chosenResources.value.includes(item.id)),
+  range: () => toWallClockRange(form.value),
+})
 const errors = computed(() =>
   submitted.value ? validateEventForm(form.value, calendarIds.value) : {},
 )
@@ -282,25 +290,28 @@ async function bookChosen(
   return { failures, summary: report.booked ?? '' }
 }
 
-/** Demo mode: the bookings only exist in local state, and they wait for approval like real ones. */
+/**
+ * Demo mode: the bookings only exist in local state. They wait for approval like real ones, unless
+ * the resource needs none and the time is free.
+ */
 function bookChosenInDemo(values: EventForm): string {
   const chosen = bookable.value.filter((item) => chosenResources.value.includes(item.id))
   if (chosen.length === 0) return ''
   if (isSeries.value) return tv(SERIES_NOTE)
   if (!bookNow.value) return t('Saved as a draft: nothing is booked yet.')
   const slot = slotOf(toWallClockRange(values), timeZone.value)
-  for (const item of chosen) {
-    resourceBookings.addDemoBooking({
+  const booked = chosen.map((item) => ({
+    resource: item,
+    bookingId: 0,
+    status: resourceBookings.addDemoBooking({
       resourceId: item.id,
       resourceName: item.name,
       start: slot.startAt,
       end: slot.endAt,
       requesterName: 'You',
-    })
-  }
-  return t('{names} requested, waiting for approval.', {
-    names: chosen.map((item) => item.name).join(', '),
-  })
+    }),
+  }))
+  return describeBooked({ booked, failed: [], marksFailed: false }) ?? ''
 }
 
 async function submitLive() {

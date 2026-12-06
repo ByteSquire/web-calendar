@@ -1,5 +1,6 @@
 <!--
-  Adds a resource or changes one (name, type, place, capacity, description), in the dialog of a new
+  Adds a resource or changes one (name, type, place, capacity, description, and whether bookings
+  need approval: the same switch managers have on "Resource bookings"), in the dialog of a new
   resource or on the "Resource" tab of a resource's dialog. The parent sends it and says whether it
   worked, with the server's messages per field in `errors`; only then is the form closed or
   cleared. Every field has a visible label; the heading names the form for assistive technology
@@ -46,6 +47,21 @@
     <UFormField :label="t('Description')" :error="errors.description">
       <UTextarea v-model="draft.description" :rows="3" class="w-full max-w-md" />
     </UFormField>
+
+    <USwitch
+      v-model="draft.requiresApproval"
+      :label="t('Bookings need approval')"
+      :description="
+        t(
+          'Off: a booking of a free time is approved at once; one of a time that is already requested waits for a manager.',
+        )
+      "
+      class="min-h-11"
+      :ui="{
+        base: 'relative before:absolute before:-inset-x-2 before:-inset-y-3',
+        label: 'flex min-h-11 cursor-pointer items-center',
+      }"
+    />
 
     <div class="flex flex-wrap gap-2">
       <UButton type="submit" :label="submitLabel" :icon="submitIcon" :loading="busy" />

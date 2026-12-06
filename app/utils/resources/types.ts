@@ -13,6 +13,8 @@ export interface ApiResource {
   capacity: number | null
   description: string | null
   active: boolean
+  /** False: a booking of a free time is approved at once (FR-19). */
+  requiresApproval: boolean
   right: ResourceRight
 }
 
@@ -52,6 +54,8 @@ export interface NewBookingBody {
 export interface AcceptAnswer {
   booking: ApiBooking
   declined: ApiManagedBooking[]
+  /** Approved bookings cancelled because this one replaced them (accept with `replace`). */
+  cancelled: ApiManagedBooking[]
 }
 
 /** What a booking of the form needs to know about a resource. */

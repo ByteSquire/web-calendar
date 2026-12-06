@@ -6,6 +6,12 @@
   booking sees that, instead of being thrown back to the calendar. The routes check the rights
   themselves. Demo mode keeps the rows in local state. What a decision came to is a toast; a
   failure is also shown in the row it was about, not at the end of a long page.
+  A request over an approved booking says whose it is; accepting it gives the time to the request
+  and cancels that booking (accept with `replace`), and the button says "Accept instead".
+  "Resources you manage" has a switch per resource: whether its bookings wait for approval. Off,
+  a booking of a free time is approved at once and one of a taken time still waits here; switching
+  it off approves the waiting bookings that are free. Managers have no other page; admins also
+  find the switch in the resource's dialog.
 -->
 <template>
   <div class="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 sm:p-6">
@@ -75,10 +81,18 @@
               <UIcon name="i-lucide-layers" class="mt-0.5 size-4 shrink-0" />
               <span>{{ overlapText(row) }}</span>
             </p>
+            <p
+              v-if="row.clashes.length > 0"
+              data-clash
+              class="flex items-start gap-1.5 text-sm text-amber-800 dark:text-amber-200"
+            >
+              <UIcon name="i-lucide-triangle-alert" class="mt-0.5 size-4 shrink-0" />
+              <span>{{ clashText(row) }}</span>
+            </p>
             <FormAlert :message="problemFor(row)" class="empty:hidden" />
             <div class="flex flex-wrap gap-2">
               <UButton
-                :label="t('Accept')"
+                :label="row.clashes.length > 0 ? t('Accept instead') : t('Accept')"
                 icon="i-lucide-check"
                 class="min-h-11"
                 :aria-label="acceptLabel(row)"
@@ -96,6 +110,44 @@
                 @click="decide(row, 'decline')"
               />
             </div>
+          </li>
+        </ul>
+      </section>
+
+      <section
+        v-if="bookings.manages.value && bookings.managed.value.length > 0"
+        aria-labelledby="managed-heading"
+        class="flex flex-col gap-3"
+      >
+        <h2 id="managed-heading" class="text-lg font-semibold">
+          {{ t('Resources you manage') }}
+        </h2>
+        <p class="text-toned">
+          {{
+            t(
+              'Without approval, a booking of a free time is approved at once. A booking of a time that is already requested still waits for you.',
+            )
+          }}
+        </p>
+        <ul class="flex flex-col gap-2">
+          <li
+            v-for="resource in bookings.managed.value"
+            :key="resource.id"
+            data-managed-resource
+            class="flex flex-col gap-1 rounded-lg border border-default px-3 py-1"
+          >
+            <USwitch
+              :model-value="resource.requiresApproval"
+              :label="t('Bookings of {name} need approval', { name: resource.name })"
+              :disabled="busy"
+              class="min-h-11 items-center"
+              :ui="{
+                base: 'relative before:absolute before:-inset-x-2 before:-inset-y-3',
+                label: 'flex min-h-11 cursor-pointer items-center',
+              }"
+              @update:model-value="switchApproval(resource, $event)"
+            />
+            <FormAlert :message="settingProblemFor(resource)" class="empty:hidden" />
           </li>
         </ul>
       </section>
@@ -145,7 +197,7 @@
 </template>
 
 <script setup lang="ts">
-import { useResourceBookings } from '~/composables/useResourceBookings'
+import { useResourceBookings, type ManagedResource } from '~/composables/useResourceBookings'
 import { t, tc } from '~/utils/i18n'
 import { formatSlot } from '~/utils/resources/format'
 import type { BookingRow } from '~/utils/resources/rows'
@@ -160,6 +212,10 @@ const busy = ref(false)
 const problem = ref<{ id: BookingRow['id']; message: string } | null>(null)
 
 const problemFor = (row: BookingRow) => (problem.value?.id === row.id ? problem.value.message : '')
+// Why the last change of an approval setting failed, shown under its switch (and as a toast).
+const settingProblem = ref<{ id: string; message: string } | null>(null)
+const settingProblemFor = (resource: ManagedResource) =>
+  settingProblem.value?.id === resource.id ? settingProblem.value.message : ''
 const slotText = (row: BookingRow) => formatSlot(row.start, row.end, zone.value)
 
 function overlapText(row: BookingRow): string {
@@ -177,12 +233,30 @@ function overlapText(row: BookingRow): string {
     : t('{lead}. Approving this one declines the others.', { lead })
 }
 
+// An approved booking holds the time: accepting gives it to this request and cancels that one.
+function clashText(row: BookingRow): string {
+  const names = row.clashes
+    .map((other) => `${other.requesterName} (${formatSlot(other.start, other.end, zone.value)})`)
+    .join(', ')
+  return tc(
+    'Overlaps the approved booking of {names}. Accepting this one cancels it. | Overlaps the approved bookings of {names}. Accepting this one cancels them.',
+    row.clashes.length,
+    { names },
+  )
+}
+
 const acceptLabel = (row: BookingRow) =>
-  t("Accept {requester}'s request for {resource}, {slot}", {
-    requester: row.requesterName,
-    resource: row.resourceName,
-    slot: slotText(row),
-  })
+  row.clashes.length > 0
+    ? t("Accept {requester}'s request for {resource}, {slot}, instead of the approved booking", {
+        requester: row.requesterName,
+        resource: row.resourceName,
+        slot: slotText(row),
+      })
+    : t("Accept {requester}'s request for {resource}, {slot}", {
+        requester: row.requesterName,
+        resource: row.resourceName,
+        slot: slotText(row),
+      })
 
 const declineLabel = (row: BookingRow) =>
   t("Decline {requester}'s request for {resource}, {slot}", {
@@ -205,6 +279,21 @@ async function decide(row: BookingRow, action: 'accept' | 'decline' | 'cancel') 
     notify.done(result.message)
   } else {
     problem.value = { id: row.id, message: result.message }
+    notify.failed(result.message)
+  }
+}
+
+async function switchApproval(resource: ManagedResource, value: boolean) {
+  if (busy.value) return
+  busy.value = true
+  settingProblem.value = null
+  const result = await bookings.setApproval(resource, value)
+  busy.value = false
+  if (result.ok) {
+    notify.done(result.message)
+  } else {
+    // The switch shows the saved setting again: it follows the resource, which did not change.
+    settingProblem.value = { id: resource.id, message: result.message }
     notify.failed(result.message)
   }
 }

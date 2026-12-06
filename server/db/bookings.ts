@@ -77,8 +77,9 @@ export function getBooking(db: Database, id: number): BookingRow | null {
 }
 
 /**
- * Creates a pending booking after checking the slot, the limits and the approved bookings of the
- * resource, all in one transaction. A pending booking may overlap other pending ones.
+ * Creates a pending booking after checking the slot and the limits, in one transaction. A pending
+ * booking may overlap other bookings, approved ones too: a manager decides (design §5), and only
+ * approving checks the overlap.
  */
 export function createBooking(
   db: Database,
@@ -111,7 +112,6 @@ export function createBooking(
       )
       .get(input.requesterId)!
     if (liveCount >= limits.maxLivePerRequester) return fail('live_limit')
-    if (hasApprovedOverlap(db, input.resourceId, startAt, endAt, 0)) return fail('overlap')
     const booking = db
       .prepare<[number, number, string, string, string, string, string], BookingRow>(
         `INSERT INTO calendar_bookings
@@ -130,23 +130,6 @@ export function createBooking(
     return { ok: true, booking }
   })
   return create.immediate()
-}
-
-function hasApprovedOverlap(
-  db: Database,
-  resourceId: number,
-  startAt: string,
-  endAt: string,
-  exceptId: number,
-): boolean {
-  return (
-    db
-      .prepare<[number, string, string, number], { found: 1 }>(
-        `SELECT 1 AS found FROM calendar_bookings
-         WHERE resource_id = ? AND status = 'approved' AND start_at < ? AND end_at > ? AND id <> ?`,
-      )
-      .get(resourceId, endAt, startAt, exceptId) !== undefined
-  )
 }
 
 function listWhere(
@@ -222,25 +205,53 @@ export function listBookingsInRange(
     .all(...params)
 }
 
+/** The approved bookings of the resource that overlap `[startAt, endAt)`, but `exceptId`. */
+export function listApprovedOverlaps(
+  db: Database,
+  resourceId: number,
+  startAt: string,
+  endAt: string,
+  exceptId: number,
+): BookingRow[] {
+  return db
+    .prepare<[number, string, string, number], BookingRow>(
+      `SELECT * FROM calendar_bookings
+       WHERE resource_id = ? AND status = 'approved' AND start_at < ? AND end_at > ? AND id <> ?
+       ORDER BY start_at, id`,
+    )
+    .all(resourceId, endAt, startAt, exceptId)
+}
+
 /**
  * Approves a pending booking and declines the pending ones that overlap it, in one transaction.
- * Fails with `overlap` when another approved booking holds the slot.
+ * When an approved booking holds the slot it fails with `overlap`, unless `replaceApproved`: the
+ * approved ones that overlap are then cancelled first (`cancelledIds`).
  */
 export function approveBooking(
   db: Database,
   id: number,
   approverId: number,
   now: Date = new Date(),
-): BookingResult<{ booking: BookingRow; declinedIds: number[] }> {
+  options: { replaceApproved?: boolean } = {},
+): BookingResult<{ booking: BookingRow; declinedIds: number[]; cancelledIds: number[] }> {
   const approve = db.transaction(
-    (): BookingResult<{ booking: BookingRow; declinedIds: number[] }> => {
+    (): BookingResult<{ booking: BookingRow; declinedIds: number[]; cancelledIds: number[] }> => {
       const current = getBooking(db, id)
       if (!current) return fail('not_found')
       if (current.status !== 'pending') return fail('invalid_transition')
-      if (hasApprovedOverlap(db, current.resource_id, current.start_at, current.end_at, id)) {
-        return fail('overlap')
-      }
+      const held = listApprovedOverlaps(
+        db,
+        current.resource_id,
+        current.start_at,
+        current.end_at,
+        id,
+      )
+      if (held.length > 0 && !options.replaceApproved) return fail('overlap')
       const stamp = now.toISOString()
+      const cancel = db.prepare<[string, number]>(
+        `UPDATE calendar_bookings SET status = 'cancelled', decided_at = ? WHERE id = ?`,
+      )
+      for (const other of held) cancel.run(stamp, other.id)
       const booking = db
         .prepare<[string, number, number], BookingRow>(
           `UPDATE calendar_bookings SET status = 'approved', decided_at = ?, approver_id = ?
@@ -257,10 +268,39 @@ export function approveBooking(
         .all(stamp, approverId, booking.resource_id, id, booking.end_at, booking.start_at)
         .map((row) => row.id)
         .sort((a, b) => a - b)
-      return { ok: true, booking, declinedIds }
+      return { ok: true, booking, declinedIds, cancelledIds: held.map((other) => other.id) }
     },
   )
   return approve.immediate()
+}
+
+/**
+ * Approves a pending booking without a manager's decision (a resource that needs no approval),
+ * but only while no approved and no other pending booking of the resource overlaps it: such a
+ * booking waits for a manager. Null when it was not approved. `approverId` is the person who
+ * switched approval off, or null when the booking was approved as it was made.
+ */
+export function approveFreeBooking(
+  db: Database,
+  id: number,
+  approverId: number | null,
+  now: Date = new Date(),
+): BookingRow | null {
+  return (
+    db
+      .prepare<[string, number | null, number], BookingRow>(
+        `UPDATE calendar_bookings AS b SET status = 'approved', decided_at = ?, approver_id = ?
+         WHERE b.id = ? AND b.status = 'pending'
+           AND NOT EXISTS (
+             SELECT 1 FROM calendar_bookings o
+             WHERE o.resource_id = b.resource_id AND o.id <> b.id
+               AND o.status IN ('pending', 'approved')
+               AND o.start_at < b.end_at AND o.end_at > b.start_at
+           )
+         RETURNING *`,
+      )
+      .get(now.toISOString(), approverId, id) ?? null
+  )
 }
 
 /**

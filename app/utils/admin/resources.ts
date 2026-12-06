@@ -16,6 +16,8 @@ export interface AdminResource {
   capacity: number | null
   description: string | null
   active: boolean
+  /** False: a booking of a free time is approved at once (FR-19). */
+  requiresApproval: boolean
 }
 
 export interface ResourceRule {
@@ -31,6 +33,7 @@ export interface ResourceDraft {
   location: string
   capacity: string
   description: string
+  requiresApproval: boolean
 }
 
 export const RESOURCE_TYPES: readonly { value: ResourceType; label: string }[] = [
@@ -62,7 +65,14 @@ export function rightLabel(right: ResourceRight): string {
 }
 
 export function emptyDraft(): ResourceDraft {
-  return { name: '', type: 'room', location: '', capacity: '', description: '' }
+  return {
+    name: '',
+    type: 'room',
+    location: '',
+    capacity: '',
+    description: '',
+    requiresApproval: true,
+  }
 }
 
 export function draftOf(resource: AdminResource): ResourceDraft {
@@ -72,6 +82,7 @@ export function draftOf(resource: AdminResource): ResourceDraft {
     location: resource.location ?? '',
     capacity: resource.capacity === null ? '' : String(resource.capacity),
     description: resource.description ?? '',
+    requiresApproval: resource.requiresApproval,
   }
 }
 
@@ -86,6 +97,7 @@ export function toBody(draft: ResourceDraft) {
     location: draft.location.trim() || null,
     capacity,
     description: draft.description.trim() || null,
+    requiresApproval: draft.requiresApproval,
   }
 }
 

@@ -245,7 +245,8 @@ erDiagram
 - **ical_subscriptions** — `id` (PK), `owner_id` (FK, nullable = shared), `name`,
   `url`, `color`.
 - **resources** — `id` (PK), `name`, `type` (`room` | `car` | `equipment`), `location`,
-  `capacity`, `description`, `active`. A resource has no calendar of its own (Q12, below).
+  `capacity`, `description`, `active`, `requires_approval` (migration 016; 1 by default, as every
+  resource worked before). A resource has no calendar of its own (Q12, below).
 - **resource_acl** — `id` (PK), `resource_id` (FK), `principal_type` (`user` | `group` |
   `authenticated`; `public` is not allowed), `principal`, `right` (`read` | `book` | `manage`;
   quote the column, it is an SQL keyword). The default booking right is data: creating a resource
@@ -352,6 +353,35 @@ they don't own" problem.
   authenticated user. Permissions live in a dedicated `resource_acl` table
   mirroring `calendar_acl` (`read`/`book`/`manage`), defaulting
   `authenticated → book`.
+- **Approval can be switched off per resource** (2026-12-06). With `requires_approval = 0` a
+  booking that overlaps no approved and no pending booking is approved as it is made (approver
+  empty, audited `approved` with `automatic: true, reason: 'instant'`; the updates feed leaves it
+  out, since the booker saw it). One that overlaps a pending or an approved booking stays pending,
+  so a manager decides. Switching approval off approves, oldest slot first, each waiting booking that
+  overlaps nothing approved or pending (not ended, not orphaned; approver the person who switched,
+  reason `approval_off`); waiting bookings that overlap each other stay. Switching it back on only
+  affects new bookings. Managers switch it on "Resource bookings"
+  (`PUT /api/resources/:id/approval` with `{ requiresApproval }`, `manage` only, 404/403 as the
+  other routes): a section "Resources you manage" with one switch per resource. That page is the only
+  one managers have, so the section is new there; admins also get the switch in the existing
+  resource dialog (`PUT /api/admin/resources/:id`, which approves the same way), so no other new
+  control. The event dialogs warn when a chosen resource is already taken at the chosen time
+  (`useSlotConflicts`: the availability route for the chosen resources, after a 400 ms pause;
+  local state in demo mode). Who and the event title are named only when the availability answer
+  gives them (FR-18); a blocked booking says only "already booked" or "already requested". The
+  warning is a `role="status"` text and never blocks saving: booking anyway makes a request.
+- **A request over an approved booking** (2026-12-06; before, booking a time an approved booking
+  held was refused with 409). Any booking may now be made as a pending request, whatever overlaps
+  it; only approving checks the overlap (and the triggers still keep two approved bookings apart).
+  The manager queue names the approved bookings a request overlaps (`overlappingApproved`, with
+  who booked them), and its button reads "Accept instead". Accepting sends `{ replace: true }`:
+  the approved bookings that overlap are cancelled in the same transaction (audited `cancelled`
+  with `automatic: true, reason: 'replaced'`; their bookers see "a manager gave the time to another
+  request"), the request is approved and the overlapping pending ones are declined as before.
+  Without `replace` the answer stays 409 `overlap`. Replacing someone else's booking is a manager
+  cancelling it, so `NUXT_RESOURCES_MANAGER_CANCEL=false` refuses it (403). Not done: when the booking that
+  held a time is cancelled or declined, a waiting one is not approved by itself; an event moved
+  elsewhere (reconcile `event_moved`) still goes to the manager queue, approval or not.
 - **Availability in calendar apps** is a **derived artifact** (revised 2026-11-17; before, all
   blocks sat in one collection shared free/busy only, which calendar apps such as Thunderbird and
   DAVx5 listed but could not sync, since Radicale allows `f` only a `free-busy-query`, and which
@@ -408,7 +438,7 @@ they don't own" problem.
   `false` (on by default); the booking's event calendar must belong to the
   booker. Routes: `GET /api/resources`, `GET /api/resources/:id`,
   `GET|POST /api/resources/:id/bookings`, `POST /api/resources/:id/bookings/:bookingId/{accept,decline,cancel}`
-  (booking rate limit 10 burst, one more per 2 s per user); admin (`defineAdminHandler`):
+  (`accept` takes an optional `{ replace: true }`), `PUT /api/resources/:id/approval` (managers) (booking rate limit 10 burst, one more per 2 s per user); admin (`defineAdminHandler`):
   `GET|POST /api/admin/resources`, `PUT /api/admin/resources/:id`, `POST .../:id/deactivate`,
   `GET|PUT .../:id/acl` (only `read`/`book`/`manage` for user, group, authenticated). Auto-declines
   are audited as `declined` with `automatic: true`. Known limits: a managers' group right removed in

@@ -214,7 +214,6 @@ export const events: Readonly<Record<string, string>> = {
   Show: 'Anzeigen',
   'Saved as a draft: nothing is booked yet.':
     'Als Entwurf gespeichert: Es ist noch nichts gebucht.',
-  '{names} requested, waiting for approval.': '{names} angefragt, wartet auf Annahme.',
   'Choose a calendar you can write to.': 'Wähle einen Kalender mit Schreibrecht.',
   'The event could not be added': 'Der Termin konnte nicht hinzugefügt werden',
   'The event was saved. {reasons}': 'Der Termin wurde gespeichert. {reasons}',
@@ -249,4 +248,39 @@ export const events: Readonly<Record<string, string>> = {
     'Anfrage von {requester} für {resource} annehmen, {slot}',
   "Decline {requester}'s request for {resource}, {slot}":
     'Anfrage von {requester} für {resource} ablehnen, {slot}',
+  // Approval of a resource's bookings (manager switch) and the dialog's warning of a taken time
+  'Resources you manage': 'Ressourcen, die du verwaltest',
+  'Without approval, a booking of a free time is approved at once. A booking of a time that is already requested still waits for you.':
+    'Ohne Annahme wird eine Buchung zu einer freien Zeit sofort angenommen. Eine Buchung zu einer Zeit, die schon angefragt ist, wartet weiter auf dich.',
+  'Bookings of {name} need approval': 'Buchungen von {name} müssen angenommen werden',
+  'change whether bookings need approval': 'ändern, ob Buchungen angenommen werden müssen',
+  'Bookings of {name} need approval again.':
+    'Buchungen von {name} müssen wieder angenommen werden.',
+  'Bookings of {name} no longer need approval.':
+    'Buchungen von {name} müssen nicht mehr angenommen werden.',
+  'Bookings of {name} no longer need approval. {count} waiting booking was approved. | Bookings of {name} no longer need approval. {count} waiting bookings were approved.':
+    'Buchungen von {name} müssen nicht mehr angenommen werden. {count} wartende Buchung wurde angenommen. | Buchungen von {name} müssen nicht mehr angenommen werden. {count} wartende Buchungen wurden angenommen.',
+  'Already taken at this time': 'Zu dieser Zeit schon belegt',
+  '{resource} is requested by {who} for “{what}”, {slot}, waiting for approval.':
+    '{resource} ist von {who} für „{what}“ angefragt, {slot}, wartet auf Annahme.',
+  '{resource} is requested by {who}, {slot}, waiting for approval.':
+    '{resource} ist von {who} angefragt, {slot}, wartet auf Annahme.',
+  '{resource} is already requested, {slot}, waiting for approval.':
+    '{resource} ist schon angefragt, {slot}, wartet auf Annahme.',
+  '{resource} is booked by {who} for “{what}”, {slot}.':
+    '{resource} ist von {who} für „{what}“ gebucht, {slot}.',
+  '{resource} is booked by {who}, {slot}.': '{resource} ist von {who} gebucht, {slot}.',
+  '{resource} is booked for “{what}”, {slot}.': '{resource} ist für „{what}“ gebucht, {slot}.',
+  '{resource} is already booked, {slot}.': '{resource} ist schon gebucht, {slot}.',
+  'If you book anyway, your booking waits until a manager decides.':
+    'Buchst du trotzdem, wartet deine Buchung, bis eine verwaltende Person entscheidet.',
+  'Accept instead': 'Stattdessen annehmen',
+  "Accept {requester}'s request for {resource}, {slot}, instead of the approved booking":
+    'Anfrage von {requester} für {resource} anstelle der angenommenen Buchung annehmen, {slot}',
+  'Overlaps the approved booking of {names}. Accepting this one cancels it. | Overlaps the approved bookings of {names}. Accepting this one cancels them.':
+    'Überschneidet sich mit der angenommenen Buchung von {names}. Nimmst du diese an, wird jene storniert. | Überschneidet sich mit den angenommenen Buchungen von {names}. Nimmst du diese an, werden jene storniert.',
+  'The booking of {names} at that time was cancelled, and they were told.':
+    'Die Buchung von {names} zu dieser Zeit wurde storniert und die Person informiert.',
+  'Your booking for {name} was cancelled: a manager gave the time to another request':
+    'Deine Buchung für {name} wurde storniert: Die Zeit wurde einer anderen Anfrage gegeben',
 }

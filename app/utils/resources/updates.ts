@@ -43,6 +43,11 @@ function single(update: BookingUpdate): string {
   }
   if (update.reason === 'event_removed')
     return t('Your booking for {name} was cancelled: the event is gone', { name })
+  if (update.reason === 'replaced') {
+    return t('Your booking for {name} was cancelled: a manager gave the time to another request', {
+      name,
+    })
+  }
   if (update.reason === 'overlap') {
     return t('Your booking for {name} was declined: another request was approved for that time', {
       name,

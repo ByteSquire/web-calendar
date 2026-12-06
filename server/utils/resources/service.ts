@@ -6,15 +6,17 @@ import type { Database } from 'better-sqlite3'
 import { recordAudit } from '../../db/audit-log'
 import {
   approveBooking,
+  approveFreeBooking,
   createBooking,
   getBooking,
+  listApprovedOverlaps,
   listBookingsByRequester,
   listBookingsByResource,
   transitionBooking,
   type BookingErrorCode,
   type BookingLimits,
 } from '../../db/bookings'
-import { getResource, listResources } from '../../db/resources'
+import { getResource, listResources, updateResource } from '../../db/resources'
 import { effectiveResourceRight } from '../../db/resource-acl'
 import type { BookingRow, ResourceRight, ResourceRow } from '../../db/types'
 import { blockPath, buildAvailabilityBlock, type BlockStore } from './block'
@@ -54,6 +56,11 @@ export interface NewBookingRequest {
 }
 
 const RANK: Record<ResourceRight, number> = { read: 1, book: 2, manage: 3 }
+/**
+ * The audit reason of a booking approved as it was made. The booker saw it at once, so the
+ * updates feed leaves it out (updates.ts).
+ */
+export const INSTANT_REASON = 'instant'
 const SYSTEM_ACTOR = 'system:resources'
 /**
  * A declined or cancelled booking that ended earlier than this no longer needs its block removed
@@ -192,6 +199,17 @@ export async function requestBooking(
     )
     if (!result.ok) return result
     audit(deps, actor.sub, 'resource_booking.created', result.booking)
+    // A resource that needs no approval takes a free slot at once; a taken one waits for a manager.
+    if (getResource(db, input.resourceId)?.requires_approval === 0) {
+      const approved = approveFreeBooking(db, result.booking.id, null, deps.now?.())
+      if (approved) {
+        audit(deps, actor.sub, 'resource_booking.approved', approved, {
+          automatic: true,
+          reason: INSTANT_REASON,
+        })
+        return { ok: true, booking: approved }
+      }
+    }
     return result
   })
   const result = create.immediate()
@@ -215,35 +233,134 @@ function load(deps: ServiceDeps, actor: Actor, id: number): Loaded | null {
   return { booking, right, isRequester }
 }
 
+/**
+ * A manager approves a pending booking; the pending ones that overlap it are declined. When an
+ * approved booking holds the slot, `replace` gives the time to this one: the approved ones are
+ * cancelled (a manager cancelling others' bookings, so only while `managerCancel` allows it).
+ * Without it the answer is `overlap`.
+ */
 export async function acceptBooking(
   deps: ServiceDeps,
   actor: Actor,
   id: number,
-): Promise<ServiceResult<{ booking: BookingRow; declined: BookingRow[] }>> {
-  const approve = deps.db.transaction(
-    (): ServiceResult<{ booking: BookingRow; declined: BookingRow[] }> => {
-      const loaded = load(deps, actor, id)
-      if (!loaded) return fail('not_found')
-      if (loaded.right !== 'manage') return fail('forbidden')
-      const result = approveBooking(deps.db, id, actor.id, deps.now?.())
-      if (!result.ok) return result
-      const declined = result.declinedIds.map((declinedId) => getBooking(deps.db, declinedId)!)
-      audit(deps, actor.sub, 'resource_booking.approved', result.booking)
-      for (const other of declined) {
-        audit(deps, actor.sub, 'resource_booking.declined', other, {
-          automatic: true,
-          reason: 'overlap',
-          becauseOfBookingId: id,
-        })
-      }
-      return { ok: true, booking: result.booking, declined }
-    },
-  )
+  options: { replace?: boolean } = {},
+): Promise<
+  ServiceResult<{ booking: BookingRow; declined: BookingRow[]; cancelled: BookingRow[] }>
+> {
+  type Accepted = ServiceResult<{
+    booking: BookingRow
+    declined: BookingRow[]
+    cancelled: BookingRow[]
+  }>
+  const approve = deps.db.transaction((): Accepted => {
+    const loaded = load(deps, actor, id)
+    if (!loaded) return fail('not_found')
+    if (loaded.right !== 'manage') return fail('forbidden')
+    if (options.replace && deps.managerCancel === false) {
+      const { booking } = loaded
+      const held = listApprovedOverlaps(
+        deps.db,
+        booking.resource_id,
+        booking.start_at,
+        booking.end_at,
+        id,
+      )
+      if (held.some((other) => other.requester_id !== actor.id)) return fail('forbidden')
+    }
+    const result = approveBooking(deps.db, id, actor.id, deps.now?.(), {
+      replaceApproved: options.replace === true,
+    })
+    if (!result.ok) return result
+    const declined = result.declinedIds.map((declinedId) => getBooking(deps.db, declinedId)!)
+    const cancelled = result.cancelledIds.map((cancelledId) => getBooking(deps.db, cancelledId)!)
+    for (const other of cancelled) {
+      audit(deps, actor.sub, 'resource_booking.cancelled', other, {
+        automatic: true,
+        reason: 'replaced',
+        becauseOfBookingId: id,
+      })
+    }
+    audit(deps, actor.sub, 'resource_booking.approved', result.booking)
+    for (const other of declined) {
+      audit(deps, actor.sub, 'resource_booking.declined', other, {
+        automatic: true,
+        reason: 'overlap',
+        becauseOfBookingId: id,
+      })
+    }
+    return { ok: true, booking: result.booking, declined, cancelled }
+  })
   const result = approve.immediate()
   if (result.ok) {
-    for (const booking of [result.booking, ...result.declined]) {
+    for (const booking of [...result.cancelled, result.booking, ...result.declined]) {
       await syncBlock(deps, booking, { actorSub: actor.sub })
     }
+  }
+  return result
+}
+
+/**
+ * Approves the waiting bookings of a resource whose approval was just switched off, oldest slot
+ * first: each one that overlaps no approved and no other pending booking. Bookings that overlap
+ * each other, ended ones and those whose event cannot be found keep waiting for a manager. Runs
+ * inside the caller's transaction; the caller syncs the blocks after the commit.
+ */
+export function approveWaitingBookings(
+  deps: ServiceDeps,
+  actor: Pick<Actor, 'id' | 'sub'>,
+  resourceId: number,
+): BookingRow[] {
+  const now = (deps.now ?? (() => new Date()))()
+  const approved: BookingRow[] = []
+  const waiting = listBookingsByResource(deps.db, resourceId, { from: now.toISOString() }, [
+    'pending',
+  ])
+  for (const booking of waiting) {
+    if (booking.orphaned_at !== null) continue
+    const done = approveFreeBooking(deps.db, booking.id, actor.id, now)
+    if (!done) continue
+    audit(deps, actor.sub, 'resource_booking.approved', done, {
+      automatic: true,
+      reason: 'approval_off',
+    })
+    approved.push(done)
+  }
+  return approved
+}
+
+/**
+ * A manager switches whether bookings of the resource wait for approval. Switching it off approves
+ * the waiting bookings that are free (`approveWaitingBookings`).
+ */
+export async function setResourceApproval(
+  deps: ServiceDeps,
+  actor: Actor,
+  resourceId: number,
+  requiresApproval: boolean,
+): Promise<ServiceResult<{ resource: ResourceRow; approved: BookingRow[] }>> {
+  const run = deps.db.transaction(
+    (): ServiceResult<{ resource: ResourceRow; approved: BookingRow[] }> => {
+      const view = getResourceFor(deps.db, actor, resourceId)
+      if (!view) return fail('not_found')
+      if (view.right !== 'manage') return fail('forbidden')
+      if ((view.resource.requires_approval === 1) === requiresApproval) {
+        return { ok: true, resource: view.resource, approved: [] }
+      }
+      const resource = updateResource(deps.db, resourceId, { requiresApproval })!
+      recordAudit(deps.db, {
+        actorSub: actor.sub,
+        action: 'resource.updated',
+        target: `resource:${resourceId}`,
+        details: { resourceId, fields: ['requiresApproval'], requiresApproval },
+        requestId: deps.requestId,
+      })
+      const approved = requiresApproval ? [] : approveWaitingBookings(deps, actor, resourceId)
+      return { ok: true, resource, approved }
+    },
+  )
+  const result = run.immediate()
+  if (result.ok) {
+    for (const booking of result.approved) await syncBlock(deps, booking, { actorSub: actor.sub })
   }
   return result
 }

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { listAuditEntries } from '../../server/db/audit-log'
 import { getBooking } from '../../server/db/bookings'
 import { addResourceAcl } from '../../server/db/resource-acl'
-import { createResource, deactivateResource } from '../../server/db/resources'
+import { createResource, deactivateResource, updateResource } from '../../server/db/resources'
 import type { BookingRow, ResourceRow } from '../../server/db/types'
 import { blockPath, type BlockStore } from '../../server/utils/resources/block'
 import {
@@ -16,11 +16,13 @@ import {
   listResourcesFor,
   repairBlocks,
   requestBooking,
+  setResourceApproval,
   syncBlock,
   type Actor,
   type NewBookingRequest,
   type ServiceDeps,
 } from '../../server/utils/resources/service'
+import { listBookingUpdates } from '../../server/utils/resources/updates'
 import { createUsers, openTestDb } from './api-fixtures'
 
 const NOW = new Date('2026-11-01T08:00:00.000Z')
@@ -174,13 +176,12 @@ describe('requestBooking', () => {
     expect(await code(slot(5, 11, 12))).toBe('daily_limit')
   })
 
-  it('refuses a slot that an approved booking holds', async () => {
+  it('takes a slot that an approved booking holds as a request for a manager', async () => {
     const first = await book(alice, slot(5))
     await acceptBooking(deps, manager, first.id)
-    expect(await requestBooking(deps, bob, slot(5, 9, 11, bob))).toEqual({
-      ok: false,
-      code: 'overlap',
-    })
+    const second = await book(bob, slot(5, 9, 11, bob))
+    expect(second.status).toBe('pending')
+    expect(getBooking(db, first.id)!.status).toBe('approved')
   })
 
   describe('the calendar of the event', () => {
@@ -392,6 +393,50 @@ describe('accepting', () => {
     expect(approved).toHaveLength(1)
   })
 
+  it('without `replace`, refuses a request that overlaps an approved booking', async () => {
+    const held = await book(alice, slot(5, 9, 11))
+    await acceptBooking(deps, manager, held.id)
+    const wanted = await book(bob, slot(5, 10, 12, bob))
+    expect(await acceptBooking(deps, manager, wanted.id)).toEqual({ ok: false, code: 'overlap' })
+    expect(getBooking(db, held.id)!.status).toBe('approved')
+  })
+
+  it('with `replace`, cancels the approved booking, audits why and moves the blocks', async () => {
+    const held = await book(alice, slot(5, 9, 11))
+    await acceptBooking(deps, manager, held.id)
+    const wanted = await book(bob, slot(5, 10, 12, bob))
+    const result = await acceptBooking(deps, manager, wanted.id, { replace: true })
+    expect(result.ok && result.cancelled.map((b) => b.id)).toEqual([held.id])
+    expect(getBooking(db, held.id)!.status).toBe('cancelled')
+    expect(getBooking(db, wanted.id)!.status).toBe('approved')
+    expect(puts.has(blockPath(resource.id, held.block_ref))).toBe(false)
+    expect(puts.get(blockPath(resource.id, wanted.block_ref))).not.toContain('TENTATIVE')
+    const cancelled = listAuditEntries(db, {}).find(
+      (entry) => entry.action === 'resource_booking.cancelled',
+    )
+    expect(JSON.parse(cancelled!.details!)).toMatchObject({
+      automatic: true,
+      reason: 'replaced',
+      becauseOfBookingId: wanted.id,
+    })
+    // The one who lost the time learns why.
+    expect(listBookingUpdates(db, alice, '2026-01-01T00:00:00.000Z').updates).toMatchObject([
+      { bookingId: held.id, status: 'cancelled', reason: 'replaced' },
+    ])
+  })
+
+  it('refuses `replace` over the booking of someone else while managers may not cancel', async () => {
+    const held = await book(alice, slot(5, 9, 11))
+    await acceptBooking(deps, manager, held.id)
+    const wanted = await book(bob, slot(5, 10, 12, bob))
+    const strict = { ...deps, managerCancel: false }
+    expect(await acceptBooking(strict, manager, wanted.id, { replace: true })).toEqual({
+      ok: false,
+      code: 'forbidden',
+    })
+    expect(getBooking(db, held.id)!.status).toBe('approved')
+  })
+
   it('leaves the database to refuse a second approval of the same slot', async () => {
     const one = await book(alice, slot(5, 9, 11))
     const two = await book(bob, slot(5, 10, 12, bob))
@@ -465,5 +510,121 @@ describe('the default store', () => {
     await store.put('/_resources/availability/x.ics', 'x')
     await store.delete('/_resources/availability/x.ics')
     expect(log).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('a resource that needs no approval', () => {
+  beforeEach(() => {
+    updateResource(db, resource.id, { requiresApproval: false })
+  })
+
+  it('approves a free slot at once, audits it as automatic and writes a busy block', async () => {
+    const booking = await book(alice, slot(5))
+    expect(booking).toMatchObject({ status: 'approved', approver_id: null })
+    expect(actions()).toEqual(['resource_booking.created', 'resource_booking.approved'])
+    const [entry] = listAuditEntries(db, {})
+    expect(JSON.parse(entry!.details!)).toMatchObject({ automatic: true, reason: 'instant' })
+    expect(puts.get(blockPath(resource.id, booking.block_ref))).not.toContain('TENTATIVE')
+    // The booker saw it at once; the updates feed does not report it again.
+    expect(listBookingUpdates(db, alice, '2026-01-01T00:00:00.000Z').updates).toEqual([])
+  })
+
+  it('lets a booking wait for a manager when a pending one overlaps it', async () => {
+    updateResource(db, resource.id, { requiresApproval: true })
+    const first = await book(bob, slot(5, 9, 11, bob))
+    updateResource(db, resource.id, { requiresApproval: false })
+    const second = await book(alice, slot(5, 10, 12))
+    expect(second.status).toBe('pending')
+    expect(getBooking(db, first.id)!.status).toBe('pending')
+    expect(puts.get(blockPath(resource.id, second.block_ref))).toContain('STATUS:TENTATIVE')
+  })
+
+  it('lets a booking over an approved one wait for a manager', async () => {
+    const held = await book(bob, slot(5, 9, 11, bob))
+    expect(held.status).toBe('approved')
+    const second = await book(alice, slot(5, 10, 12))
+    expect(second.status).toBe('pending')
+  })
+
+  it('approves a slot next to an approved one', async () => {
+    await book(bob, slot(5, 9, 10, bob))
+    expect((await book(alice, slot(5, 10, 11))).status).toBe('approved')
+  })
+})
+
+describe('setResourceApproval', () => {
+  it('hides the resource from a caller without rights and refuses one who only books', async () => {
+    const stranger = actor(alice.id, 'sub-alice')
+    db.prepare('DELETE FROM resource_acl WHERE principal_type = ?').run('authenticated')
+    expect(await setResourceApproval(deps, stranger, resource.id, false)).toEqual({
+      ok: false,
+      code: 'not_found',
+    })
+    addResourceAcl(db, resource.id, {
+      principalType: 'user',
+      principal: 'sub-alice',
+      right: 'book',
+    })
+    expect(await setResourceApproval(deps, alice, resource.id, false)).toEqual({
+      ok: false,
+      code: 'forbidden',
+    })
+    expect(await setResourceApproval(deps, manager, 99_999, false)).toEqual({
+      ok: false,
+      code: 'not_found',
+    })
+  })
+
+  it('switches it, audits the change and approves only the waiting bookings that are free', async () => {
+    const free = await book(alice, slot(5))
+    const clashA = await book(alice, slot(6, 9, 11))
+    const clashB = await book(bob, slot(6, 10, 12, bob))
+    const result = await setResourceApproval(deps, manager, resource.id, false)
+    expect(result.ok && result.resource.requires_approval).toBe(0)
+    expect(result.ok && result.approved.map((b) => b.id)).toEqual([free.id])
+    expect(getBooking(db, free.id)).toMatchObject({ status: 'approved', approver_id: manager.id })
+    expect(getBooking(db, clashA.id)!.status).toBe('pending')
+    expect(getBooking(db, clashB.id)!.status).toBe('pending')
+    expect(puts.get(blockPath(resource.id, free.block_ref))).not.toContain('TENTATIVE')
+    const entries = listAuditEntries(db, {}).slice(0, 2)
+    expect(entries.map((entry) => entry.action)).toEqual([
+      'resource_booking.approved',
+      'resource.updated',
+    ])
+    expect(JSON.parse(entries[0]!.details!)).toMatchObject({
+      automatic: true,
+      reason: 'approval_off',
+    })
+    expect(JSON.parse(entries[1]!.details!)).toMatchObject({ requiresApproval: false })
+    // The booker learns of it; the reason is not one the feed knows, so it reads as a decision.
+    const updates = listBookingUpdates(db, alice, '2026-01-01T00:00:00.000Z').updates
+    expect(updates).toMatchObject([{ bookingId: free.id, status: 'approved', reason: 'decision' }])
+  })
+
+  it('leaves orphaned and ended bookings waiting', async () => {
+    const orphan = await book(alice, slot(5))
+    db.prepare('UPDATE calendar_bookings SET orphaned_at = ? WHERE id = ?').run(
+      NOW.toISOString(),
+      orphan.id,
+    )
+    const ended = await book(bob, slot(7, 9, 10, bob))
+    const later = { ...deps, now: () => new Date('2026-11-08T00:00:00.000Z') }
+    const result = await setResourceApproval(later, manager, resource.id, false)
+    expect(result.ok && result.approved).toEqual([])
+    expect(getBooking(db, orphan.id)!.status).toBe('pending')
+    expect(getBooking(db, ended.id)!.status).toBe('pending')
+  })
+
+  it('changes nothing and audits nothing when the setting is already so', async () => {
+    const before = actions().length
+    const result = await setResourceApproval(deps, manager, resource.id, true)
+    expect(result.ok).toBe(true)
+    expect(actions().length).toBe(before)
+  })
+
+  it('switched back on, lets new bookings wait again', async () => {
+    await setResourceApproval(deps, manager, resource.id, false)
+    await setResourceApproval(deps, manager, resource.id, true)
+    expect((await book(alice, slot(5))).status).toBe('pending')
   })
 })

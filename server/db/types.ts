@@ -165,6 +165,8 @@ export interface ResourceRow extends Timestamps {
   description: string | null
   /** Deactivated resources keep their bookings but accept no new ones. */
   active: 0 | 1
+  /** 0: a booking that overlaps nothing approved or pending is approved at once (migration 016). */
+  requires_approval: 0 | 1
 }
 
 export interface ResourceAclRow extends Timestamps {

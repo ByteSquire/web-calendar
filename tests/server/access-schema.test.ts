@@ -538,14 +538,39 @@ describe('bookings module', () => {
     ).toBe('ok')
   })
 
-  it('lets pending bookings overlap and refuses a booking over an approved one', () => {
+  it('lets pending bookings overlap each other and an approved one, which only approving checks', () => {
     const first = book(9, 11)
     const second = book(10, 12, manager)
     if (!first.ok || !second.ok) throw new Error('setup')
     expect(approveBooking(db, first.booking.id, manager, NOW).ok).toBe(true)
     const clash = book(10, 11)
-    expect(clash).toEqual({ ok: false, code: 'overlap' })
+    if (!clash.ok) throw new Error(clash.code)
+    expect(clash.booking.status).toBe('pending')
+    expect(approveBooking(db, clash.booking.id, manager, NOW)).toEqual({
+      ok: false,
+      code: 'overlap',
+    })
     expect(book(11, 12).ok).toBe(true)
+  })
+
+  it('replaces an approved booking when asked: cancels it and approves the other', () => {
+    const held = book(9, 11)
+    if (!held.ok) throw new Error('setup')
+    approveBooking(db, held.booking.id, manager, NOW)
+    const wanted = book(10, 12, manager)
+    const rival = book(11, 12)
+    if (!wanted.ok || !rival.ok) throw new Error('setup')
+    const result = approveBooking(db, wanted.booking.id, manager, NOW, { replaceApproved: true })
+    expect(result).toMatchObject({
+      ok: true,
+      cancelledIds: [held.booking.id],
+      declinedIds: [rival.booking.id],
+    })
+    expect(getBooking(db, held.booking.id)).toMatchObject({
+      status: 'cancelled',
+      decided_at: NOW.toISOString(),
+    })
+    expect(getBooking(db, wanted.booking.id)?.status).toBe('approved')
   })
 
   it('approves one booking and auto-declines the overlapping pending ones', () => {
@@ -562,6 +587,7 @@ describe('bookings module', () => {
       decided_at: NOW.toISOString(),
     })
     expect(approved.declinedIds).toEqual([b.booking.id])
+    expect(approved.cancelledIds).toEqual([])
     expect(getBooking(db, b.booking.id)?.status).toBe('declined')
     expect(getBooking(db, c.booking.id)?.status).toBe('pending')
     expect(getBooking(db, d.booking.id)?.status).toBe('pending')

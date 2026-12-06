@@ -28,8 +28,18 @@ export function listBookingRequests(db: Database, actor: Actor): BookingRequests
     `SELECT id, start_at, end_at FROM calendar_bookings
      WHERE resource_id = ? AND status = 'pending'`,
   )
+  const approved = db.prepare<
+    [number],
+    { id: number; start_at: string; end_at: string; requester_name: string }
+  >(
+    `SELECT b.id, b.start_at, b.end_at, COALESCE(NULLIF(u.name, ''), u.username) AS requester_name
+     FROM calendar_bookings b JOIN users u ON u.id = b.requester_id
+     WHERE b.resource_id = ? AND b.status = 'approved'
+     ORDER BY b.start_at, b.id`,
+  )
   for (const { resource } of managed) {
     const open = pending.all(resource.id)
+    const held = approved.all(resource.id)
     for (const row of select.all(resource.id)) {
       requests.push({
         bookingId: row.id,
@@ -44,6 +54,15 @@ export function listBookingRequests(db: Database, actor: Actor): BookingRequests
           .filter((o) => o.id !== row.id && o.start_at < row.end_at && o.end_at > row.start_at)
           .map((o) => o.id)
           .sort((a, b) => a - b),
+        // An orphaned approved row is in the queue itself; it does not overlap itself.
+        overlappingApproved: held
+          .filter((o) => o.id !== row.id && o.start_at < row.end_at && o.end_at > row.start_at)
+          .map((o) => ({
+            bookingId: o.id,
+            start: o.start_at,
+            end: o.end_at,
+            requesterName: o.requester_name,
+          })),
       })
     }
   }

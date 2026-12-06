@@ -138,6 +138,7 @@ describe('updating from v0.1.0 (001 to 008)', () => {
       '013_group_managers.sql',
       '014_filter_modes.sql',
       '015_sidebar_hidden.sql',
+      '016_resource_approval.sql',
     ])
     expect(result.backup).toBe(`${path}.pre-009.bak`)
     expectKept(before, db)
@@ -213,6 +214,7 @@ describe('updating from v0.2.0 (001 to 009)', () => {
       '013_group_managers.sql',
       '014_filter_modes.sql',
       '015_sidebar_hidden.sql',
+      '016_resource_approval.sql',
     ])
     expect(result.backup).toBe(`${path}.pre-010.bak`)
     expectKept(before, db)
@@ -234,6 +236,7 @@ describe('updating from v0.2.1 (001 to 012)', () => {
       '013_group_managers.sql',
       '014_filter_modes.sql',
       '015_sidebar_hidden.sql',
+      '016_resource_approval.sql',
     ])
     expect(result.backup).toBe(`${path}.pre-013.bak`)
     expectKept(before, db)
@@ -280,7 +283,7 @@ describe('updating from v0.3.0 (001 to 013)', () => {
 
     // A later release adds its migrations here, like the tests above.
     expect(upgradeDatabase(db, path, current())).toEqual({
-      applied: ['014_filter_modes.sql', '015_sidebar_hidden.sql'],
+      applied: ['014_filter_modes.sql', '015_sidebar_hidden.sql', '016_resource_approval.sql'],
       backup: `${path}.pre-014.bak`,
     })
     expectKept(before, db)
@@ -318,7 +321,7 @@ describe('updating from v0.4.0 (001 to 014)', () => {
 
     // A later release adds its migrations here, like the tests above.
     expect(upgradeDatabase(db, path, current())).toEqual({
-      applied: ['015_sidebar_hidden.sql'],
+      applied: ['015_sidebar_hidden.sql', '016_resource_approval.sql'],
       backup: `${path}.pre-015.bak`,
     })
     expectKept(before, db)
@@ -353,9 +356,16 @@ describe('updating from v0.6.0 (001 to 015)', () => {
     expect(appliedMigrations(db)).toHaveLength(14)
 
     // A later release adds its migrations here, like the tests above.
-    expect(upgradeDatabase(db, path, current())).toEqual({ applied: [], backup: null })
+    expect(upgradeDatabase(db, path, current())).toEqual({
+      applied: ['016_resource_approval.sql'],
+      backup: `${path}.pre-016.bak`,
+    })
     expectKept(before, db)
     expectHealthy(db)
+    // every resource still waits for approval, as before
+    expect(db.prepare('SELECT DISTINCT requires_approval FROM resources').pluck().all()).toEqual([
+      1,
+    ])
 
     // alice hid a calendar and a view, bob nothing
     expect(findUserBySub(db, 'sub-alice')!.sidebarHidden).toEqual([

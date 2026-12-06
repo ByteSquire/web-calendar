@@ -3,6 +3,8 @@
   select to add one. Choosing a resource books nothing by itself; the dialog books when the event
   is saved and "Book right away" is checked (BookRightAwayCheckbox beside the save button).
   `booked` lists resources the event already books, read-only (cancel them in "Resource bookings").
+  `warnings` says what already takes the time of a chosen resource (useSlotConflicts): text with an
+  icon, announced politely, and never in the way of saving.
 -->
 <template>
   <fieldset
@@ -45,6 +47,20 @@
       </li>
     </ul>
 
+    <!-- Always in the page while resources are chosen, so a screen reader announces a change. -->
+    <div v-if="chosen.length > 0" role="status" data-resource-conflicts>
+      <div
+        v-if="warnings.length > 0"
+        class="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
+      >
+        <UIcon name="i-lucide-triangle-alert" class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+        <div class="flex flex-col gap-1">
+          <p class="font-medium">{{ t('Already taken at this time') }}</p>
+          <p v-for="line in warnings" :key="line">{{ line }}</p>
+        </div>
+      </div>
+    </div>
+
     <USelect
       v-if="available.length > 0"
       v-model="picked"
@@ -75,9 +91,11 @@ const props = withDefaults(
     booked?: readonly { name: string; status?: string }[]
     /** Why booking works differently for this event (a series). */
     note?: string
+    /** What already takes the time of a chosen resource, one sentence each. */
+    warnings?: readonly string[]
     disabled?: boolean
   }>(),
-  { booked: () => [], note: '', disabled: false },
+  { booked: () => [], note: '', warnings: () => [], disabled: false },
 )
 
 // The status as the marks of the event carry it; shown in the person's language.

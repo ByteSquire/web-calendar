@@ -77,8 +77,19 @@ describe('resource bodies', () => {
   it('validates a new resource', () => {
     expect(parseResourceCreate({ name: ' Room ', type: 'room', capacity: 6 })).toEqual({
       ok: true,
-      value: { name: 'Room', type: 'room', capacity: 6, location: null, description: null },
+      value: {
+        name: 'Room',
+        type: 'room',
+        capacity: 6,
+        location: null,
+        description: null,
+        requiresApproval: true,
+      },
     })
+    expect(
+      parseResourceCreate({ name: 'Van', type: 'car', requiresApproval: false }),
+    ).toMatchObject({ ok: true, value: { requiresApproval: false } })
+    expect(parseResourceCreate({ name: 'Van', type: 'car', requiresApproval: 'no' }).ok).toBe(false)
     expect(parseResourceCreate({ name: '', type: 'boat' }).ok).toBe(false)
     expect(parseResourceCreate({ name: 'x', type: 'car', capacity: 0 }).ok).toBe(false)
   })

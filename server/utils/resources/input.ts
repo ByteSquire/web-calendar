@@ -116,12 +116,14 @@ export function parseResourceCreate(body: unknown): Parsed<ResourceFields> {
   const location = readOptionalText(input.location, 'location', 200, errors)
   const description = readOptionalText(input.description, 'description', 2000, errors)
   const capacity = readCapacity(input.capacity, errors)
+  const requiresApproval = readOptionalBoolean(input.requiresApproval, 'requiresApproval', errors)
   return finish(errors, () => ({
     name: name!,
     type: type!,
     location: location ?? null,
     description: description ?? null,
     capacity: capacity.value ?? null,
+    requiresApproval: requiresApproval ?? true,
   }))
 }
 
@@ -147,8 +149,33 @@ export function parseResourceUpdate(body: unknown): Parsed<ResourcePatch> {
   if (capacity.value !== undefined) patch.capacity = capacity.value
   const active = readOptionalBoolean(input.active, 'active', errors)
   if (active !== undefined) patch.active = active
+  const requiresApproval = readOptionalBoolean(input.requiresApproval, 'requiresApproval', errors)
+  if (requiresApproval !== undefined) patch.requiresApproval = requiresApproval
   if (errors.ok && Object.keys(patch).length === 0) errors.add('body', 'has nothing to change')
   return finish(errors, () => patch)
+}
+
+/**
+ * The body of `POST .../bookings/:bookingId/accept`: none, or `{ replace?: boolean }`. `replace`
+ * gives the time to this booking when an approved one holds it (that one is cancelled).
+ */
+export function parseAcceptInput(body: unknown): Parsed<{ replace: boolean }> {
+  const errors = new FieldErrors()
+  if (body === undefined || body === null || body === '')
+    return finish(errors, () => ({ replace: false }))
+  const input = readObject(body, errors)
+  const replace = readOptionalBoolean(input.replace, 'replace', errors)
+  return finish(errors, () => ({ replace: replace === true }))
+}
+
+/** The body of `PUT /api/resources/:id/approval`: `{ requiresApproval: boolean }`. */
+export function parseApprovalInput(body: unknown): Parsed<boolean> {
+  const errors = new FieldErrors()
+  const input = readObject(body, errors)
+  if (typeof input.requiresApproval !== 'boolean') {
+    errors.add('requiresApproval', 'must be true or false')
+  }
+  return finish(errors, () => input.requiresApproval as boolean)
 }
 
 /**

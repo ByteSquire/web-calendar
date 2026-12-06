@@ -4,6 +4,7 @@
 import type { Database } from 'better-sqlite3'
 import { createApp, createRouter, toWebHandler, type EventHandler } from 'h3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import approvalPut from '../../server/api/resources/[id]/approval.put'
 import acceptRoute from '../../server/api/resources/[id]/bookings/[bookingId]/accept.post'
 import cancelRoute from '../../server/api/resources/[id]/bookings/[bookingId]/cancel.post'
 import bookingsGet from '../../server/api/resources/[id]/bookings.get'
@@ -11,6 +12,7 @@ import bookingsPost from '../../server/api/resources/[id]/bookings.post'
 import resourceGet from '../../server/api/resources/[id].get'
 import resourcesGet from '../../server/api/resources/index.get'
 import adminAclPut from '../../server/api/admin/resources/[id]/acl.put'
+import adminPut from '../../server/api/admin/resources/[id].put'
 import adminDeactivate from '../../server/api/admin/resources/[id]/deactivate.post'
 import adminCreate from '../../server/api/admin/resources/index.post'
 import { listAuditEntries } from '../../server/db/audit-log'
@@ -29,6 +31,12 @@ vi.mock('../../server/utils/auth/nitro', async () => {
     },
   }
 })
+
+// The per-actor limits have their own tests (admin-guard.test.ts); this file makes more calls than
+// one bucket holds.
+vi.mock('../../server/utils/api/admin-limit', () => ({
+  createAdminLimiter: () => ({ take: () => null }),
+}))
 
 const settings = vi.hoisted(() => ({ managerCancel: true }))
 
@@ -62,6 +70,8 @@ function mount() {
   add('/api/resources/:id/bookings', bookingsPost, 'post')
   add('/api/resources/:id/bookings/:bookingId/accept', acceptRoute, 'post')
   add('/api/resources/:id/bookings/:bookingId/cancel', cancelRoute, 'post')
+  add('/api/resources/:id/approval', approvalPut, 'put')
+  add('/api/admin/resources/:id', adminPut, 'put')
   add('/api/admin/resources', adminCreate, 'post')
   add('/api/admin/resources/:id/acl', adminAclPut, 'put')
   add('/api/admin/resources/:id/deactivate', adminDeactivate, 'post')
@@ -341,5 +351,101 @@ describe('user routes', () => {
   it('need a signed-in caller', async () => {
     const response = await handle(new Request('http://localhost/api/resources'))
     expect(response.status).toBe(401)
+  })
+})
+
+describe('the approval switch', () => {
+  async function managedRoom(): Promise<number> {
+    const id = await createRoom()
+    await call('admin', 'PUT', `/api/admin/resources/${id}/acl`, {
+      rules: [
+        { principalType: 'authenticated', right: 'book' },
+        { principalType: 'group', principal: 'facility', right: 'manage' },
+      ],
+    })
+    return id
+  }
+
+  it('is for managers only: 404 without a right, 403 for a booker, and validates the body', async () => {
+    const id = await managedRoom()
+    const put = (who: string, body: unknown, at = id) =>
+      call(who, 'PUT', `/api/resources/${at}/approval`, body)
+    expect((await put('alice', { requiresApproval: false })).status).toBe(403)
+    expect((await put('manager', { requiresApproval: false }, 99_999)).status).toBe(404)
+    expect((await put('manager', { requiresApproval: 'no' })).status).toBe(400)
+    expect((await put('manager', {})).status).toBe(400)
+    await call('admin', 'PUT', `/api/admin/resources/${id}/acl`, {
+      rules: [{ principalType: 'group', principal: 'facility', right: 'manage' }],
+    })
+    expect((await put('alice', { requiresApproval: false })).status).toBe(404)
+  })
+
+  it('switched off by a manager, approves the free waiting booking and then books at once', async () => {
+    const id = await managedRoom()
+    const waiting = (await (
+      await call('alice', 'POST', `/api/resources/${id}/bookings`, slotBody())
+    ).json()) as { id: number; status: string }
+    expect(waiting.status).toBe('pending')
+    const response = await call('manager', 'PUT', `/api/resources/${id}/approval`, {
+      requiresApproval: false,
+    })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({
+      resource: { id, requiresApproval: false, right: 'manage' },
+      approved: [{ id: waiting.id, status: 'approved' }],
+    })
+    const listed = (await (await call('alice', 'GET', '/api/resources')).json()) as {
+      resources: { requiresApproval: boolean }[]
+    }
+    expect(listed.resources[0]?.requiresApproval).toBe(false)
+    const next = (await (
+      await call('alice', 'POST', `/api/resources/${id}/bookings`, slotBody(3))
+    ).json()) as { status: string }
+    expect(next.status).toBe('approved')
+  })
+
+  it('can be set by an admin when creating or editing a resource', async () => {
+    const created = await call('admin', 'POST', '/api/admin/resources', {
+      name: 'Van',
+      type: 'car',
+      requiresApproval: false,
+    })
+    expect(await created.json()).toMatchObject({ requiresApproval: false })
+    const id = await createRoom()
+    const waiting = (await (
+      await call('alice', 'POST', `/api/resources/${id}/bookings`, slotBody())
+    ).json()) as { id: number }
+    const edited = await call('admin', 'PUT', `/api/admin/resources/${id}`, {
+      requiresApproval: false,
+    })
+    expect(await edited.json()).toMatchObject({ requiresApproval: false })
+    const row = db.prepare('SELECT status FROM calendar_bookings WHERE id = ?').get(waiting.id)
+    expect(row).toEqual({ status: 'approved' })
+    expect(
+      (await call('admin', 'PUT', `/api/admin/resources/${id}`, { requiresApproval: 1 })).status,
+    ).toBe(400)
+  })
+
+  it('lets a manager give an approved time to a later request, and validates the body', async () => {
+    const id = await managedRoom()
+    // Both are alice's events (the slot body names her calendar); the second one is later made.
+    const post = async (eventUid: string) =>
+      (await (
+        await call('alice', 'POST', `/api/resources/${id}/bookings`, { ...slotBody(), eventUid })
+      ).json()) as { id: number; status: string }
+    const held = await post('uid-held')
+    await call('manager', 'POST', `/api/resources/${id}/bookings/${held.id}/accept`)
+    const wanted = await post('uid-wanted')
+    expect(wanted.status).toBe('pending')
+    const accept = (body?: unknown) =>
+      call('manager', 'POST', `/api/resources/${id}/bookings/${wanted.id}/accept`, body)
+    expect((await accept()).status).toBe(409)
+    expect((await accept({ replace: 'yes' })).status).toBe(400)
+    const replaced = await accept({ replace: true })
+    expect(replaced.status).toBe(200)
+    expect(await replaced.json()).toMatchObject({
+      booking: { id: wanted.id, status: 'approved' },
+      cancelled: [{ id: held.id, status: 'cancelled' }],
+    })
   })
 })

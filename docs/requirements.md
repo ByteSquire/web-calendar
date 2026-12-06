@@ -177,7 +177,12 @@ out). Views appear at the **top of the sidebar**.
   users who have access to the calendar that booked it**; to everyone else the
   booking appears as a **"blocked"** (free/busy-only) entry with no details.
 - **FR-19** Bookings of a resource can be **accepted or declined** (per
-  GroupOffice).
+  GroupOffice). A resource's managers can **switch approval off**: a booking of a
+  free time is then approved at once, and one that overlaps another booking still
+  waits for a manager. The event dialog warns when a chosen resource is already
+  (partly) taken, naming who and what only as FR-18 allows; booking anyway sends the
+  request to a manager, who may give the time to it and cancel the approved booking
+  (2026-12-06).
 
 ### 4.6 Mobile usability
 

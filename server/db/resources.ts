@@ -9,6 +9,8 @@ export interface ResourceFields {
   location: string | null
   capacity: number | null
   description: string | null
+  /** Whether a booking waits for a manager; true when omitted, as before migration 016. */
+  requiresApproval?: boolean
 }
 
 /**
@@ -18,11 +20,18 @@ export interface ResourceFields {
 export function createResource(db: Database, fields: ResourceFields): ResourceRow {
   const create = db.transaction(() => {
     const row = db
-      .prepare<[string, string, string | null, number | null, string | null], ResourceRow>(
-        `INSERT INTO resources (name, type, location, capacity, description)
-         VALUES (?, ?, ?, ?, ?) RETURNING *`,
+      .prepare<[string, string, string | null, number | null, string | null, number], ResourceRow>(
+        `INSERT INTO resources (name, type, location, capacity, description, requires_approval)
+         VALUES (?, ?, ?, ?, ?, ?) RETURNING *`,
       )
-      .get(fields.name, fields.type, fields.location, fields.capacity, fields.description)!
+      .get(
+        fields.name,
+        fields.type,
+        fields.location,
+        fields.capacity,
+        fields.description,
+        fields.requiresApproval === false ? 0 : 1,
+      )!
     db.prepare(
       `INSERT INTO resource_acl (resource_id, principal_type, principal, "right")
        VALUES (?, 'authenticated', NULL, 'book')`,
@@ -63,17 +72,32 @@ export function updateResource(
       capacity: patch.capacity === undefined ? current.capacity : patch.capacity,
       description: patch.description === undefined ? current.description : patch.description,
       active: patch.active === undefined ? current.active : patch.active ? 1 : 0,
+      requiresApproval:
+        patch.requiresApproval === undefined
+          ? current.requires_approval
+          : patch.requiresApproval
+            ? 1
+            : 0,
     }
     return db
       .prepare<
-        [string, string, string | null, number | null, string | null, number, number],
+        [string, string, string | null, number | null, string | null, number, number, number],
         ResourceRow
       >(
         `UPDATE resources SET name = ?, type = ?, location = ?, capacity = ?, description = ?,
-           active = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+           active = ?, requires_approval = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
          WHERE id = ? RETURNING *`,
       )
-      .get(next.name, next.type, next.location, next.capacity, next.description, next.active, id)!
+      .get(
+        next.name,
+        next.type,
+        next.location,
+        next.capacity,
+        next.description,
+        next.active,
+        next.requiresApproval,
+        id,
+      )!
   })
   return update.immediate()
 }

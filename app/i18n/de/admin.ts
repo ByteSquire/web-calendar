@@ -118,6 +118,9 @@ export const admin: Readonly<Record<string, string>> = {
   '{name} is deactivated.': '{name} ist deaktiviert.',
   '{label} can now: {right}.': 'Neue Berechtigung für {label}: {right}.',
   'Edit resource': 'Ressource bearbeiten',
+  'Bookings need approval': 'Buchungen müssen angenommen werden',
+  'Off: a booking of a free time is approved at once; one of a time that is already requested waits for a manager.':
+    'Aus: Eine Buchung zu einer freien Zeit wird sofort angenommen; eine zu einer schon angefragten Zeit wartet auf eine verwaltende Person.',
   'Add resource': 'Ressource hinzufügen',
   Type: 'Typ',
   'Type {problem}.': 'Typ {problem}.',

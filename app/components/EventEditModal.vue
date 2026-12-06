@@ -42,6 +42,7 @@
           :offered="offered"
           :booked="booked"
           :note="resourceNote"
+          :warnings="conflicts.lines.value"
           :disabled="pending"
         />
       </form>
@@ -77,6 +78,7 @@ import type { EventChanges } from '~/utils/ical/write-types'
 import {
   diffEventForm,
   eventFormFromEvent,
+  toWallClockRange,
   validateEventForm,
   type EventForm,
 } from '~/utils/writes/event-form'
@@ -145,6 +147,13 @@ const resourceNote = computed(() =>
     ? t('To book a resource for a repeating event, edit one occurrence ("This event").')
     : '',
 )
+
+// What already takes the time of a chosen resource, at the time the form has now.
+const conflicts = useSlotConflicts({
+  chosen: () => offered.value.filter((item) => chosenResources.value.includes(item.id)),
+  range: () => (form.value ? toWallClockRange(form.value) : null),
+  own: () => (props.event ? { id: props.event.id, uid: props.event.uid } : null),
+})
 
 const calendarList = computed(() => (props.calendar ? [props.calendar] : []))
 const errors = computed(() =>

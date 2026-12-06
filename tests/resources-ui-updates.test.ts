@@ -39,6 +39,9 @@ describe('updatesToastText', () => {
     expect(updatesToastText([update({ status: 'cancelled', reason: 'event_removed' })])).toContain(
       'the event is gone',
     )
+    expect(updatesToastText([update({ status: 'cancelled', reason: 'replaced' })])).toBe(
+      'Your booking for Room 1 was cancelled: a manager gave the time to another request',
+    )
     expect(updatesToastText([update({ status: 'declined', reason: 'overlap' })])).toContain(
       'another request was approved',
     )

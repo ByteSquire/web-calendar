@@ -58,13 +58,20 @@ export interface BookingRequest {
   orphanedAt: string | null
   /** Other pending bookings of the same resource that overlap this one. */
   overlappingPendingIds: number[]
+  /**
+   * Approved bookings of the same resource that overlap this one: approving it cancels them
+   * (`accept` with `replace`). The manager sees who booked them, as in the queue.
+   */
+  overlappingApproved: { bookingId: number; start: string; end: string; requesterName: string }[]
 }
 
 export interface BookingRequestsResponse {
   requests: BookingRequest[]
 }
 
-export type BookingUpdateReason = 'decision' | 'overlap' | 'event_removed' | 'event_moved'
+/** `replaced`: a manager gave the time of an approved booking to another request. */
+export type BookingUpdateReason =
+  'decision' | 'overlap' | 'replaced' | 'event_removed' | 'event_moved'
 
 export interface BookingUpdate {
   bookingId: number

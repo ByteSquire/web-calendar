@@ -11,6 +11,7 @@ export function resourceDto(resource: ResourceRow, right?: ResourceRight) {
     capacity: resource.capacity,
     description: resource.description,
     active: resource.active === 1,
+    requiresApproval: resource.requires_approval === 1,
     ...(right ? { right } : {}),
   }
 }

@@ -6,9 +6,15 @@ import type {
   BookingUpdateReason,
   BookingUpdatesResponse,
 } from '../../../shared/types/resources-api'
-import type { Actor } from './service'
+import { INSTANT_REASON, type Actor } from './service'
 
-const REASONS: readonly string[] = ['decision', 'overlap', 'event_removed', 'event_moved']
+const REASONS: readonly string[] = [
+  'decision',
+  'overlap',
+  'replaced',
+  'event_removed',
+  'event_moved',
+]
 const MAX_UPDATES = 200
 
 interface Row {
@@ -19,7 +25,8 @@ interface Row {
   changed_at: string
 }
 
-function reasonOf(db: Database, bookingId: number): BookingUpdateReason {
+/** The last recorded reason of a change of the booking, as stored. */
+function rawReasonOf(db: Database, bookingId: number): unknown {
   const rows = db
     .prepare<[string], { reason: unknown }>(
       `SELECT json_extract(details, '$.reason') AS reason FROM audit_log
@@ -27,7 +34,10 @@ function reasonOf(db: Database, bookingId: number): BookingUpdateReason {
        ORDER BY id DESC LIMIT 1`,
     )
     .all(`booking:${bookingId}`)
-  const reason = rows[0]?.reason
+  return rows[0]?.reason
+}
+
+function reasonOf(reason: unknown): BookingUpdateReason {
   return typeof reason === 'string' && REASONS.includes(reason)
     ? (reason as BookingUpdateReason)
     : 'decision'
@@ -48,15 +58,19 @@ export function listBookingUpdates(
        ORDER BY changed_at, b.id LIMIT ?`,
     )
     .all(actor.id, since, MAX_UPDATES)
-  return {
-    since,
-    updates: rows.map((row) => ({
+  const updates: BookingUpdatesResponse['updates'] = []
+  for (const row of rows) {
+    const reason = rawReasonOf(db, row.id)
+    // Approved as it was made: the booker already knows.
+    if (row.status === 'approved' && reason === INSTANT_REASON) continue
+    updates.push({
       bookingId: row.id,
       resourceId: row.resource_id,
       resourceName: row.resource_name,
       status: row.status,
       decidedAt: row.changed_at,
-      reason: reasonOf(db, row.id),
-    })),
+      reason: reasonOf(reason),
+    })
   }
+  return { since, updates }
 }

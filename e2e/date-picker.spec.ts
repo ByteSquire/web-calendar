@@ -28,10 +28,11 @@ test.describe('the date picker', () => {
     // the shown day is marked; each day is a 44 px target
     const shown = calendar(page).locator('[data-selected]')
     await expect(shown).toHaveText('29')
+    // measured once the pop-up has scaled in
+    await settleAnimations(page)
     const box = await shown.boundingBox()
     expect(box!.width).toBeGreaterThanOrEqual(43.5)
     expect(box!.height).toBeGreaterThanOrEqual(43.5)
-    await settleAnimations(page)
     expect(await scan(page)).toEqual([])
 
     await press(calendar(page).getByRole('button', { name: 'Next month' }))

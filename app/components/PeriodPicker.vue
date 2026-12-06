@@ -37,7 +37,7 @@
       :content="contentProps"
       :ui="{
         content:
-          'z-50 max-h-(--reka-popover-content-available-height) max-w-(--reka-popover-content-available-width) overflow-y-auto',
+          'z-50 max-h-(--reka-popover-content-available-height) max-w-[calc(100vw-0.5rem)] overflow-y-auto',
       }"
     >
       <UButton
@@ -100,7 +100,8 @@ const shownDate = computed(
 // passes on to the element all the same.
 const contentProps = computed(() => ({
   align: 'start' as const,
-  // Seven 44 px days and 2 px around them fit a 320 px screen with 4 px to spare at each side.
+  // Seven 44 px days and 2 px around them fit a 320 px screen with 4 px to spare at each side. The
+  // width is capped by the screen, not by the room beside the button: the pop-up shifts to fit.
   collisionPadding: 4,
   onOpenAutoFocus: keepCalendarFocus,
   'aria-label': t('Choose a date'),

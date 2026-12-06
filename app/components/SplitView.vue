@@ -3,7 +3,7 @@
   row of a FullCalendar resource timeline (SplitTimeline). Empty calendars are already left out
   by `splitBands`. The date, the period and the bands come from the shared calendar state; the
   top bar's prev/today/next move the timeline, and the span switcher below sets `splitSpan`.
-  "Swap rows and columns" beside the period buttons shows the calendars as columns with a row
+  "Swap rows and columns" beside the period select shows the calendars as columns with a row
   per day instead (SplitColumns, `splitOrientation`); the screen and the paper show the same.
   The main area scrolls, not this component.
 -->
@@ -14,7 +14,7 @@
     :aria-label="t('Split view, {range}', { range: rangeLabel })"
   >
     <PeriodSwitcher v-model="splitSpan" :spans="SPLIT_SPANS">
-      <!-- Below 1024 px only the icon shows, so the buttons keep to one row on a phone held sideways. -->
+      <!-- Below 1024 px only the icon shows, so the controls keep to one row on a phone. -->
       <UButton
         icon="i-lucide-arrow-right-left"
         :color="columns ? 'primary' : 'neutral'"

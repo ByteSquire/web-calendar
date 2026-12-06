@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { closeDialogs, openApp, press, switchView } from './helpers'
+import { chooseSpan, closeDialogs, openApp, press, switchView } from './helpers'
 
 // NFR-1: with 10-20 calendars and a busy day of about 10 entries the Split view stays readable.
 // The demo is opened with `?demo-load=busy` (app/data/mock-busy.ts): 17 calendars, and on the
@@ -23,14 +23,10 @@ const ADDED = [
   'Customer call',
 ]
 
-const period = (page: Page, name: string) =>
-  page.getByRole('group', { name: 'Period' }).getByRole('button', { name, exact: true })
-
 async function openBusySplit(page: Page, span: 'Day' | 'Week') {
   const { errors } = await openApp(page, undefined, '/?demo-load=busy')
   await switchView(page, 'Split')
-  await press(period(page, span))
-  await expect(period(page, span)).toHaveAttribute('aria-pressed', 'true')
+  await chooseSpan(page, span)
   await expect(page.locator('.split-event').first()).toBeVisible()
   return errors
 }

@@ -92,6 +92,18 @@ export async function switchView(page: Page, name: (typeof VIEW_TYPES)[number]):
   await expect(viewButton(page, name)).toHaveAttribute('aria-pressed', 'true')
 }
 
+/** The period select above the split and the list view (PeriodSwitcher.vue). */
+export function periodSelect(page: Page): Locator {
+  return page.getByRole('combobox', { name: 'Period' })
+}
+
+/** Chooses a period, such as "Day" or "Custom range", in that select. */
+export async function chooseSpan(page: Page, name: string): Promise<void> {
+  await press(periodSelect(page))
+  await press(page.getByRole('option', { name, exact: true }))
+  await expect(periodSelect(page)).toHaveText(name)
+}
+
 /** The calendar area that holds the standard views; the split view has its own container. */
 export function viewport(page: Page): { width: number; height: number } {
   const size = page.viewportSize()

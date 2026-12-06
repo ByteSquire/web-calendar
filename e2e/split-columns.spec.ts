@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { scan } from './axe-scan'
 import {
   closeDialogs,
+  periodSelect,
   isTouch,
   openApp,
   pointAt,
@@ -174,7 +175,7 @@ test.describe('split view, calendars as columns', () => {
     await page.setViewportSize({ width: 794, height: 1123 })
     await page.emulateMedia({ media: 'print' })
     await expect(page.getByRole('button', { name: 'Swap rows and columns' })).toBeHidden()
-    await expect(page.getByRole('group', { name: 'Period' })).toBeHidden()
+    await expect(periodSelect(page)).toBeHidden()
     await expect(table(page).getByRole('columnheader', { name: 'Team' })).toBeVisible()
     // On paper the columns share the page: nothing is cut off at the right edge.
     const overflow = await table(page).evaluate(

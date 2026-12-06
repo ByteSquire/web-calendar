@@ -8,7 +8,7 @@
   For printing, the Premium adaptive plugin lays the calendar out for paper (composables/usePrinting.ts).
   The entries' content is made by utils/entry-content.ts and not by a Vue slot, so it is there in
   the same moment as the print layout.
-  The list view has period buttons above it (week, month, year: `listSpan`), like the split view.
+  The list view has a period select above it (week, month, year: `listSpan`), like the split view.
 -->
 <template>
   <div class="flex h-full min-h-0 flex-col">

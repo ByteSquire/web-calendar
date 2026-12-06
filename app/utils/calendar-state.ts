@@ -54,7 +54,7 @@ export type SplitOrientation = 'rows' | 'columns'
 export const LIST_SPANS = ['week', 'month', 'year', 'custom'] as const
 export type ListSpan = (typeof LIST_SPANS)[number]
 
-/** Labels of the period buttons; the fixed periods are named like the view types. */
+/** Labels of the periods in the period select; the fixed periods are named like the view types. */
 export const SPAN_LABELS = {
   day: N_('Day'),
   '5day': N_('5 days'),

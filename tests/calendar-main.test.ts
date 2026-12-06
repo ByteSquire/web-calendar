@@ -4,7 +4,7 @@ import { defineComponent, h } from 'vue'
 import { Temporal } from 'temporal-polyfill'
 import { clearNuxtState } from '#app'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
-import { CalendarMain, EventSheet, UApp } from '#components'
+import { CalendarMain, EventSheet, UApp, USelect } from '#components'
 import FullCalendar from '@fullcalendar/vue3'
 import { useCalendarState } from '~/composables/useCalendarState'
 import { VIEW_TYPES } from '~/utils/calendar-state'
@@ -21,6 +21,20 @@ const entries = () => [...document.querySelectorAll<HTMLElement>('.app-evt')]
 const entryNamed = (title: string) =>
   entries().find((item) => item.textContent?.includes(title) ?? false)
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')
+/** The period select above the list (PeriodSwitcher.vue), and a choice made in it. */
+const periodSelect = () =>
+  document.querySelector<HTMLElement>('button[role="combobox"][aria-label="Period"]')
+const choosePeriod = (span: string) =>
+  app.findComponent(USelect).vm.$emit('update:modelValue', span)
+/** A date field of the custom range, and a date typed into it or Enter pressed in it. */
+const rangeField = (name: string) =>
+  document.querySelector<HTMLInputElement>(`form[aria-label="Custom range"] input[name="${name}"]`)!
+const typeDate = (input: HTMLInputElement, value: string) => {
+  input.value = value
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+}
+const pressEnter = (input: HTMLInputElement) =>
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
 const dialogButton = (name: string) =>
   [...(dialog()?.querySelectorAll('button') ?? [])].find(
     (item) => item.textContent?.trim() === name,
@@ -131,125 +145,139 @@ describe('standard views', () => {
     })
   })
 
-  it('lists a week, a month or a year with the period buttons above the list', async () => {
+  it('lists a week, a month or a year with the period select above the list', async () => {
     const { viewType, listSpan, anchorDate } = useCalendarState()
     anchorDate.value = Temporal.PlainDate.from('2026-10-28')
-    const periodButtons = () => [
-      ...document.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Period"] button'),
-    ]
-    expect(periodButtons()).toHaveLength(0)
+    expect(periodSelect()).toBeNull()
 
     viewType.value = 'list'
     await vi.waitFor(() => expect(calendarApi(app).view.type).toBe('listWeek'))
-    expect(periodButtons().map((item) => item.textContent?.trim())).toEqual([
-      'Week',
-      'Month',
-      'Year',
-      'Custom range',
-    ])
-    expect(periodButtons().map((item) => item.getAttribute('aria-pressed'))).toEqual([
-      'true',
-      'false',
-      'false',
-      'false',
-    ])
+    expect(periodSelect()!.textContent).toContain('Week')
+    expect(
+      (app.findComponent(USelect).props('items') as { label: string }[]).map((item) => item.label),
+    ).toEqual(['Week', 'Month', 'Year', 'Custom range'])
 
-    periodButtons()[2]!.click()
+    choosePeriod('year')
     await vi.waitFor(() => expect(calendarApi(app).view.type).toBe('listYear'))
     expect(listSpan.value).toBe('year')
-    expect(periodButtons()[2]!.getAttribute('aria-pressed')).toBe('true')
+    await vi.waitFor(() => expect(periodSelect()!.textContent).toContain('Year'))
 
-    periodButtons()[1]!.click()
+    // A value that is no period of the list changes nothing.
+    choosePeriod('5day')
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(listSpan.value).toBe('year')
+
+    choosePeriod('month')
     await vi.waitFor(() => expect(calendarApi(app).view.type).toBe('listMonth'))
     const api = calendarApi(app)
     expect(api.formatIso(api.getDate(), true)).toBe('2026-10-28')
     listSpan.value = 'week'
   })
 
-  it('lists a custom range entered in the date fields, and says what is wrong with one', async () => {
+  it('follows the dates as they are typed, after a pause, and says what is wrong with one', async () => {
     const { viewType, anchorDate, customDays } = useCalendarState()
     anchorDate.value = Temporal.PlainDate.from('2026-10-28')
     viewType.value = 'list'
     await vi.waitFor(() => expect(calendarApi(app).view.type).toBe('listWeek'))
-    const button = (name: string) =>
-      [...document.querySelectorAll<HTMLButtonElement>('button')].find(
-        (item) => item.textContent?.trim() === name,
-      )!
-    const field = (name: string) =>
-      document.querySelector<HTMLInputElement>(
-        `form[aria-label="Custom range"] input[name="${name}"]`,
-      )!
-    const type = (input: HTMLInputElement, value: string) => {
-      input.value = value
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-    }
 
-    button('Custom range').click()
+    choosePeriod('custom')
     await vi.waitFor(() => expect(calendarApi(app).view.type).toBe('listCustom'))
-    // It starts as the week that was shown.
-    expect(field('range-from').value).toBe('2026-10-26')
-    expect(field('range-to').value).toBe('2026-11-01')
+    // It starts as the week that was shown, and there is no button to press.
+    expect(rangeField('range-from').value).toBe('2026-10-26')
+    expect(rangeField('range-to').value).toBe('2026-11-01')
+    expect(document.querySelector('form[aria-label="Custom range"] button')).toBeNull()
 
-    type(field('range-from'), '2026-11-04')
-    type(field('range-to'), '2026-11-17')
-    button('Show').click()
-    await vi.waitFor(() => {
-      const view = calendarApi(app).view as unknown as { activeStart: Date; activeEnd: Date }
-      const api = calendarApi(app)
-      expect([api.formatIso(view.activeStart, true), api.formatIso(view.activeEnd, true)]).toEqual([
-        '2026-11-04',
-        '2026-11-18',
-      ])
-    })
-    expect(customDays.value).toBe(14)
-
-    type(field('range-to'), '2026-11-01')
-    button('Show').click()
-    await vi.waitFor(() =>
-      expect(document.body.textContent).toContain(
-        'The end date must not be before the start date.',
-      ),
+    typeDate(rangeField('range-from'), '2026-11-04')
+    typeDate(rangeField('range-to'), '2026-11-17')
+    await vi.waitFor(
+      () => {
+        const view = calendarApi(app).view as unknown as { activeStart: Date; activeEnd: Date }
+        const api = calendarApi(app)
+        expect([
+          api.formatIso(view.activeStart, true),
+          api.formatIso(view.activeEnd, true),
+        ]).toEqual(['2026-11-04', '2026-11-18'])
+      },
+      { timeout: 3000 },
     )
-    expect(field('range-to').getAttribute('aria-invalid')).toBe('true')
-    await vi.waitFor(() => expect(document.activeElement).toBe(field('range-to')))
     expect(customDays.value).toBe(14)
+
+    // Wrong after a pause: said under the field, and the focus stays where the person is.
+    typeDate(rangeField('range-to'), '2026-11-01')
+    await vi.waitFor(
+      () =>
+        expect(document.body.textContent).toContain(
+          'The end date must not be before the start date.',
+        ),
+      { timeout: 3000 },
+    )
+    expect(rangeField('range-to').getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).not.toBe(rangeField('range-to'))
+    expect(customDays.value).toBe(14)
+
+    // Enter applies at once, and takes the focus to the wrong field.
+    pressEnter(rangeField('range-from'))
+    await vi.waitFor(() => expect(document.activeElement).toBe(rangeField('range-to')))
   })
 
-  it('shows a range of any length, and warns about one of more than 722 days', async () => {
+  it('waits for a half-typed year and an emptied field until the focus leaves', async () => {
+    const { viewType, anchorDate, customDays } = useCalendarState()
+    anchorDate.value = Temporal.PlainDate.from('2026-10-28')
+    viewType.value = 'list'
+    await vi.waitFor(() => expect(calendarApi(app).view.type).toBe('listWeek'))
+    choosePeriod('custom')
+    await vi.waitFor(() => expect(calendarApi(app).view.type).toBe('listCustom'))
+    const days = customDays.value
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 1000))
+
+    // The year 0202 on the way to 2026 is not a range of 600,000 days.
+    typeDate(rangeField('range-from'), '0202-10-26')
+    await pause()
+    expect(customDays.value).toBe(days)
+    expect(document.body.textContent).not.toContain('Long range')
+
+    typeDate(rangeField('range-from'), '')
+    await pause()
+    expect(document.body.textContent).not.toContain('Enter a start date.')
+
+    rangeField('range-from').dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Enter a start date.'))
+    expect(customDays.value).toBe(days)
+  })
+
+  it('shows a range of any length, and warns once about one of more than 722 days', async () => {
     const { viewType, customDays } = useCalendarState()
     viewType.value = 'list'
     await vi.waitFor(() => expect(calendarApi(app).view.type).toBe('listWeek'))
-    const button = (name: string) =>
-      [...document.querySelectorAll<HTMLButtonElement>('button')].find(
-        (item) => item.textContent?.trim() === name,
-      )!
-    const field = (name: string) =>
-      document.querySelector<HTMLInputElement>(
-        `form[aria-label="Custom range"] input[name="${name}"]`,
-      )!
-    const type = (input: HTMLInputElement, value: string) => {
-      input.value = value
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-    }
-    const warned = () => document.body.textContent?.includes('Long range') ?? false
-    button('Custom range').click()
+    // The toasts with the warning (their words are also in the announcement, not counted).
+    const warnings = () =>
+      [...document.querySelectorAll('[role="region"] div')].filter(
+        (element) => element.children.length === 0 && element.textContent === 'Long range',
+      ).length
+    choosePeriod('custom')
     await vi.waitFor(() => expect(calendarApi(app).view.type).toBe('listCustom'))
 
     // 722 days, from 1 Jan 2026 to 23 Dec 2027: shown without a word.
-    type(field('range-from'), '2026-01-01')
-    type(field('range-to'), '2027-12-23')
-    button('Show').click()
+    typeDate(rangeField('range-from'), '2026-01-01')
+    typeDate(rangeField('range-to'), '2027-12-23')
+    pressEnter(rangeField('range-to'))
     await vi.waitFor(() => expect(customDays.value).toBe(722))
     await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(warned()).toBe(false)
+    expect(warnings()).toBe(0)
 
     // A day more: shown as well, with the warning that names its length.
-    type(field('range-to'), '2027-12-24')
-    button('Show').click()
+    typeDate(rangeField('range-to'), '2027-12-24')
+    pressEnter(rangeField('range-to'))
     await vi.waitFor(() => expect(customDays.value).toBe(723))
-    await vi.waitFor(() => expect(warned()).toBe(true))
+    await vi.waitFor(() => expect(warnings()).toBe(1))
     expect(document.body.textContent).toContain('723 days can take a while to load')
-    expect(field('range-to').getAttribute('aria-invalid')).not.toBe('true')
+    expect(rangeField('range-to').getAttribute('aria-invalid')).not.toBe('true')
+
+    // The same dates again, after the pause and on leaving: no second warning.
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    rangeField('range-to').dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(warnings()).toBe(1)
   })
 
   it('opens a day from the day number in the month view', async () => {

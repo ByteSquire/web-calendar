@@ -1669,14 +1669,19 @@ Built on the **GroupOffice** baseline (FR-21…FR-25), mobile-friendly (FR-20).
     the others short while every hidden item stays one press away; a toggle "show hidden" per
     section would have added a control to every heading.
 - **View-type switcher** (FR-22): **day, 5-day, week, month, year, split, list**. The split view
-  and the list view have period buttons above them (`PeriodSwitcher.vue`): Day, 5 days, Week and
+  and the list view have a period select above them (`PeriodSwitcher.vue`, one select rather than a
+  button per period, so the row above the view stays one line on a phone): Day, 5 days, Week and
   Month for split, Week, Month and Year for the list (FullCalendar `listWeek`, `listMonth`,
   `listYear`). The list of a month or a year is how a longer stretch is printed with every entry
   readable. The date navigation then steps by that period, and data loads for it. Both also have
   **Custom range**: it starts as the period shown and adds From and To date fields (native inputs)
-  and a Show button beside the buttons; Show or Enter applies the dates, both days included. The
-  dates are checked (`checkCustomRange`: both given, To not before From) and an error names the field
-  and moves the focus to it. There is no upper limit (it was a year until 2026-11-17): a range of
+  after the select, and the view follows them as they change, with no button: after a pause of
+  700 ms in typing or picking, at once on Enter or when the focus leaves the fields. A date with a
+  year below 1000 waits while typing (the year 0202 on the way to 2026 would be a range of 600,000
+  days), and an emptied field is only reported when the focus leaves; an error is said under its
+  field without moving the focus, except on Enter. The same dates again change nothing (no reload,
+  no second warning). Both days are included. The dates are checked (`checkCustomRange`: both
+  given, To not before From), and an error names the field. There is no upper limit (it was a year until 2026-11-17): a range of
   more than 722 days (`LONG_RANGE_DAYS`) is shown with a warning toast, since all of it loads at once
   and the timeline, the swapped table and a printout get as long. The server sets no limit either: a
   CalDAV app can already ask the gateway for any time range. Previous and next move the range by its own length ("Next 21 days"), Today
@@ -1684,7 +1689,7 @@ Built on the **GroupOffice** baseline (FR-21…FR-25), mobile-friendly (FR-20).
   `customDays` days from the anchor date with `dateAlignment: 'day'` (`listCustom`,
   `resourceTimelineCustom`), as a range of whole weeks would otherwise start on a Monday. The split
   view shows one slot per day for it, also for a single day. The fields are part of the period
-  buttons, not a new control elsewhere; they are only there while Custom range is chosen.
+  select, not a new control elsewhere; they are only there while Custom range is chosen.
 - **Date navigation** (FR-23): previous / **today** / next.
 - **Date picker** (FR-35): the shown period is a button (`PeriodPicker.vue`) that opens a month
   calendar (Nuxt UI's `UCalendar`, Reka UI: arrow keys, Page Up/Down for months, Enter; the week
@@ -1925,7 +1930,7 @@ Built on the **GroupOffice** baseline (FR-21…FR-25), mobile-friendly (FR-20).
   state (`splitBands`) decides which rows exist, so empty bands are hidden there and not by
   FullCalendar. Fallback if a phone test rejects it: one instance per calendar, stacked, with a
   shared date (it needs app-side empty-band hiding and has no sticky labels).
-  - _Calendars as columns._ "Swap rows and columns" beside the period buttons (an icon below
+  - _Calendars as columns._ "Swap rows and columns" beside the period select (an icon below
     1024 px, so the bar stays one row on a phone held sideways) turns the split view into a table
     with a column per calendar and a row per day (`SplitColumns.vue`, `utils/split-columns.ts`,
     state `splitOrientation`). FullCalendar has no such view: its timeline only runs dates across,

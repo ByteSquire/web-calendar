@@ -292,7 +292,7 @@
 }
 
 /* No motion inside the calendar for people who ask for less. The split view and the list view's
-   period buttons are not inside .calendar-main: they need the same rule
+   period select are not inside .calendar-main: they need the same rule
    (e2e/reduced-motion.spec.ts). */
 @media (prefers-reduced-motion: reduce) {
   .calendar-main *,

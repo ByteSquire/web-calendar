@@ -26,9 +26,9 @@
  * - `splitSpan: Ref<'day'|'5day'|'week'|'month'|'custom'>`: what one split band covers, default 'week'.
  *   Only the split view uses it; the split view may change it.
  * - `listSpan: Ref<'week'|'month'|'year'|'custom'>`: what the list view covers, default 'week'.
- *   Only the list view uses it; its period buttons change it.
+ *   Only the list view uses it; its period select changes it.
  * - `splitOrientation: Ref<'rows'|'columns'>`: the split view's calendars as rows (the timeline,
- *   default) or as columns with a row per day; its toggle beside the period buttons changes it.
+ *   default) or as columns with a row per day; its toggle beside the period select changes it.
  * - Both spans may be 'custom': `customDays` days from `anchorDate` (shared by both views; prev
  *   and next step by that length). `chooseCustomRange()` switches the current view to it, starting
  *   as the period shown; `setCustomRange(first, last)` shows those dates, both included, after

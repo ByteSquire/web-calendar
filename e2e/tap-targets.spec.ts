@@ -1,8 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
-import { isTouch, openApp, press, switchView } from './helpers'
+import { settleAnimations } from './axe-scan'
+import { isTouch, openApp, periodSelect, press, switchView } from './helpers'
 
 // Tap targets of 44 px (NFR-1, WCAG 2.5.5, design §9) where the other specs do not look: the
-// sidebar's calendar toggles, the split view's period buttons and its events. The switch itself is
+// sidebar's calendar toggles, the split view's period select and its events. The switch itself is
 // 36 x 20 px; its row and an enlarged hit area carry the 44 px, so the test taps where a finger
 // would, not at the middle of the small switch.
 
@@ -60,7 +61,9 @@ test.describe('sidebar calendar toggles', () => {
 })
 
 test.describe('split view', () => {
-  test('period buttons and events are at least 44 px high on a touch screen', async ({ page }) => {
+  test('the period select, its choices and events are at least 44 px high on a touch screen', async ({
+    page,
+  }) => {
     test.skip(!isTouch(), 'the 44 px rule is for touch screens')
     await openApp(page)
     await switchView(page, 'Split')
@@ -77,14 +80,24 @@ test.describe('split view', () => {
             }
           })
       return {
-        period: measure('.split-view [role=group][aria-label=Period] button'),
+        period: measure('.split-view [role=combobox][aria-label=Period]'),
         events: measure('.split-timeline .split-event'),
       }
     })
-    // Day, 5 days, Week, Month and Custom range.
-    expect(sizes.period).toHaveLength(5)
+    expect(sizes.period).toHaveLength(1)
     expect(sizes.events.length).toBeGreaterThan(0)
     expect(sizes.period.filter((item) => item.h < 43.5 || item.w < 43.5)).toEqual([])
     expect(sizes.events.filter((item) => item.h < 43.5)).toEqual([])
+
+    // Day, 5 days, Week, Month and Custom range, each a choice of 44 px.
+    await press(periodSelect(page))
+    const options = page.getByRole('option')
+    await expect(options).toHaveCount(5)
+    // Measured once the list has scaled in.
+    await settleAnimations(page)
+    for (const box of await options.evaluateAll((els) =>
+      els.map((el) => el.getBoundingClientRect().height),
+    ))
+      expect(box).toBeGreaterThanOrEqual(43.5)
   })
 })

@@ -95,9 +95,15 @@ export interface AvailabilityContext {
   displayTimeZone: string
   /** The title of an event the browser has already loaded, by its UID. */
   titleOf: (eventUid: string) => string | undefined
+  /** The name of a resource the viewer has, by its API id, for `Busy (Car A, pending)`. */
+  resourceName?: (resourceId: number) => string | undefined
 }
 
 export const BUSY_PENDING_TITLE = N_('Busy (pending)')
+
+function pendingBusyTitle(name: string | undefined): string {
+  return name ? t('Busy ({name}, pending)', { name }) : tv(BUSY_PENDING_TITLE)
+}
 
 function entryTitle(entry: AvailabilityEntry, context: AvailabilityContext) {
   const known = entry.eventUid ? context.titleOf(entry.eventUid) : undefined
@@ -114,7 +120,8 @@ function entryTitle(entry: AvailabilityEntry, context: AvailabilityContext) {
  * One calendar entry per booking. Approved bookings block; pending ones are a hint and use the
  * tentative look. A blocked entry (the caller may not see the details) is the existing hatched
  * "Busy" entry when approved; when pending it is a plain tentative entry titled `Busy (pending)`,
- * because the hatched look has no tentative variant.
+ * because the hatched look has no tentative variant. Both name the resource (`Busy (Car A)`, the
+ * card does that for the hatched one), never who booked it.
  */
 export function availabilityToEvents(
   response: AvailabilityResponse,
@@ -138,7 +145,11 @@ export function availabilityToEvents(
       if (entry.blocked) {
         events.push(
           pending
-            ? { ...base, title: tv(BUSY_PENDING_TITLE), status: 'tentative' }
+            ? {
+                ...base,
+                title: pendingBusyTitle(context.resourceName?.(resource.resourceId)),
+                status: 'tentative',
+              }
             : { ...base, title: tv(BUSY_TITLE), status: 'confirmed', isBlocked: true },
         )
         continue

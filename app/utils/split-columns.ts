@@ -12,7 +12,7 @@
 import { Temporal } from 'temporal-polyfill'
 import type { Calendar, CalendarEvent, Category } from '../../shared/types/calendar'
 import type { DateRange, SplitBand } from './calendar-state'
-import { eventAssistiveLabel } from './event-display'
+import { eventAssistiveLabel, namesBusyTimes } from './event-display'
 import { shownCategories } from './fullcalendar'
 import { tc } from './i18n'
 import { toTimelineEvent, type SplitColorScheme, type TimelineEvent } from './split-view'
@@ -103,7 +103,7 @@ function entryOf(
   categoryById?: ReadonlyMap<string, Category>,
 ): SplitColumnsEntry {
   const label = eventAssistiveLabel(event, calendar.name, {
-    nameBlocked: calendar.freeBusyOnly === true,
+    nameBlocked: namesBusyTimes(calendar),
   })
   const categories = shownCategories(event, categoryById)
   return {

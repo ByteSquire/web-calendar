@@ -35,6 +35,7 @@ import {
   availabilityRanges,
   availabilityToEvents,
   apiIdOfResourceCalendar,
+  resourceCalendarId,
   isResourceCalendarId,
   toCalendarResources,
   toResourceCalendars,
@@ -497,10 +498,12 @@ export function createLiveLoader(deps: LiveDeps): LiveLoader {
     const titles = new Map<string, string>()
     for (const event of own)
       if (!event.isBlocked && !titles.has(event.uid)) titles.set(event.uid, event.title)
+    const names = new Map(store.calendars.value.map((calendar) => [calendar.id, calendar.name]))
     const entries = availability.flatMap((answer) =>
       availabilityToEvents(answer, {
         displayTimeZone: deps.displayTimeZone(),
         titleOf: (uid) => titles.get(uid),
+        resourceName: (id) => names.get(resourceCalendarId(id)),
       }),
     )
     const next = dedupeEvents([...own, ...entries])

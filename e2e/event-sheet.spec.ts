@@ -34,13 +34,16 @@ test.describe('event sheet', () => {
       .toBe(true)
   })
 
-  test('shows a blocked event as Busy, without details', async ({ page }) => {
+  test('shows a blocked event as Busy with its resource, without details', async ({ page }) => {
     await openApp(page)
     await switchView(page, 'Week')
-    await press(page.locator('[data-calendar-main]').getByText('Busy').first())
+    await press(page.locator('[data-calendar-main]').getByText('Busy (Van)').first())
     const sheet = page.getByRole('dialog')
     await expect(sheet).toBeVisible()
-    await expect(sheet.getByText('Busy').first()).toBeVisible()
+    await expect(sheet.getByText('Busy (Van)').first()).toBeVisible()
+    // The resource with its place, never who booked it.
+    await expect(sheet.getByText('Garage')).toBeVisible()
+    await expect(sheet).not.toContainText('Sales')
     // No details, and nothing to edit for someone who cannot see the event.
     await expect(sheet.getByRole('button', { name: 'Edit' })).toHaveCount(0)
     await expect(sheet.getByRole('button', { name: 'Delete' })).toHaveCount(0)

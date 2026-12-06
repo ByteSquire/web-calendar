@@ -17,6 +17,20 @@ import { convertEventTimes } from './time-zone'
 /** Title shown instead of the real one when the details are hidden by access rules (FR-18). */
 export const BUSY_TITLE = N_('Busy')
 
+/**
+ * Whether the busy times of a calendar may name it: a resource the viewer has in the sidebar, or a
+ * calendar shared as "Busy times only". Neither name is a secret. Busy times hidden by other rules
+ * name nothing, and a resource's busy time never names the calendar that booked it.
+ */
+export function namesBusyTimes(calendar: Pick<Calendar, 'type' | 'freeBusyOnly'> | undefined) {
+  return calendar?.freeBusyOnly === true || calendar?.type === 'resource'
+}
+
+/** `Busy (Car A)`, or `Busy` without a name. */
+export function busyTitle(sourceName?: string | null): string {
+  return sourceName ? t('Busy ({name})', { name: sourceName }) : tv(BUSY_TITLE)
+}
+
 export const STATUS_LABELS = {
   confirmed: N_('Confirmed'),
   tentative: N_('Tentative'),
@@ -95,17 +109,21 @@ export function describeEventWhenInWords(
 
 /**
  * Accessible name of a calendar entry: title, date and time, calendar, and the status when it is
- * not the usual one. Blocked events give the time only, unless `nameBlocked`: the busy times of a
- * calendar the viewer has in the sidebar ("Busy times only"), whose name is no secret.
+ * not the usual one. Blocked events give the time only, unless `nameBlocked` (`namesBusyTimes`):
+ * then they start with `Busy (<calendar>)`, as the entry does, and give the status.
  */
 export function eventAssistiveLabel(
   event: Pick<CalendarEvent, 'title' | 'start' | 'end' | 'allDay' | 'status' | 'isBlocked'>,
   calendarName: string | undefined,
   options: { nameBlocked?: boolean } = {},
 ): string {
-  const parts = [event.isBlocked ? tv(BUSY_TITLE) : event.title, describeEventWhenInWords(event)]
-  if (!event.isBlocked || options.nameBlocked) {
-    if (calendarName) parts.push(t('Calendar {name}', { name: calendarName }))
+  const named = !event.isBlocked || options.nameBlocked === true
+  const title = event.isBlocked ? busyTitle(named ? calendarName : null) : event.title
+  const parts = [title, describeEventWhenInWords(event)]
+  if (named) {
+    if (calendarName && !event.isBlocked) {
+      parts.push(t('Calendar {name}', { name: calendarName }))
+    }
     if (event.status !== 'confirmed') parts.push(tv(STATUS_LABELS[event.status]).toLowerCase())
   }
   return parts.join(', ')
@@ -131,7 +149,10 @@ export interface EventDetails {
   orgWhen: EventWhen | null
   status: EventStatus
   statusLabel: string
-  /** Null for unknown calendars and blocked events, except the busy times of a calendar. */
+  /**
+   * Null for unknown calendars and blocked events, except the busy times of a calendar shared as
+   * "Busy times only". A resource's busy time names the resource instead.
+   */
   calendar: { name: string; color: string } | null
   location: string | null
   /** Who organizes the event: the name, else the e-mail address. */
@@ -149,7 +170,11 @@ export interface EventZones {
   org: string
 }
 
-/** What the event sheet shows. A blocked event reveals nothing but "Busy" and the time. */
+/**
+ * What the event sheet shows. A blocked event reveals nothing but "Busy", the time and where the
+ * busy time comes from when that is no secret (`namesBusyTimes`): the calendar shared as "Busy
+ * times only", or the resource with its kind and place, never who booked it.
+ */
 export function buildEventDetails(
   event: CalendarEvent,
   lookups: EventDetailsLookups,
@@ -167,17 +192,20 @@ export function buildEventDetails(
     statusLabel: tv(STATUS_LABELS[event.status]),
   }
   if (event.isBlocked) {
-    // The busy times of a calendar the viewer has ("Busy times only") may name it; a resource's
-    // blocked time never names the calendar that booked it.
     const own = lookups.calendarById.get(event.calendarId)
+    const named = namesBusyTimes(own)
+    const resource =
+      named && event.resourceId ? lookups.resourceById.get(event.resourceId) : undefined
     return {
       ...base,
-      title: tv(BUSY_TITLE),
+      title: busyTitle(named ? (resource?.name ?? own?.name) : null),
       blocked: true,
       calendar: own?.freeBusyOnly ? { name: own.name, color: own.color } : null,
       location: null,
       organizer: null,
-      resource: null,
+      resource: resource
+        ? { name: resource.name, type: resource.type, location: resource.location ?? null }
+        : null,
       bookedBy: null,
       description: null,
       categories: [],

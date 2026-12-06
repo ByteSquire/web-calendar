@@ -298,10 +298,11 @@ describe('standard views', () => {
     })
   })
 
-  it('draws blocked events as Busy and gives every entry an accessible name', () => {
+  it('draws blocked events as Busy with their resource and gives every entry an accessible name', () => {
     const blocked = document.querySelector('.app-evt-blocked')
-    expect(blocked?.textContent).toContain('Busy')
-    expect(blocked?.textContent).not.toMatch(/Van|Sales/)
+    expect(blocked?.textContent).toContain('Busy (Van)')
+    // never who booked it
+    expect(blocked?.textContent).not.toMatch(/Sales/)
     for (const entry of entries()) {
       expect(entry.getAttribute('role')).toBe('button')
       expect(entry.querySelector('.sr-only')?.textContent?.length).toBeGreaterThan(0)
@@ -367,15 +368,17 @@ describe('event sheet', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(entry))
   })
 
-  it('shows only Busy and the time for a blocked event, without Edit and Delete', async () => {
+  it('shows only Busy, the time and the resource for a blocked event, without Edit and Delete', async () => {
     const { selectEvent } = useCalendarState()
     selectEvent('evt-van-blocked')
     await vi.waitFor(() => expect(dialog()).not.toBeNull())
 
     const text = dialog()!.textContent ?? ''
-    expect(text).toContain('Busy')
+    expect(text).toContain('Busy (Van)')
     expect(text).toContain('All day')
-    expect(text).not.toMatch(/Van|Sales|Calendar|Status/)
+    expect(text).toContain('Resource')
+    expect(text).toContain('Garage')
+    expect(text).not.toMatch(/Sales|Booked|Calendar|Status/)
     expect(dialogButton('Edit')).toBeUndefined()
     expect(dialogButton('Delete')).toBeUndefined()
   })

@@ -6,8 +6,8 @@ import { Temporal } from 'temporal-polyfill'
 import type { CalendarOptions, EventInput } from '@fullcalendar/vue3'
 import type { Calendar, CalendarEvent, Category } from '../../shared/types/calendar'
 import type { ListSpan, NewEventInput, SplitSpan, ViewType } from './calendar-state'
-import { BUSY_TITLE, eventAssistiveLabel } from './event-display'
-import { intlLocale, t, tc, tv } from './i18n'
+import { busyTitle, eventAssistiveLabel, namesBusyTimes } from './event-display'
+import { intlLocale, t, tc } from './i18n'
 
 // ---- Views ----
 
@@ -330,9 +330,8 @@ export function toFullCalendarEvent(
   const start = normalizeBoundary(event.start, event.allDay)
   const end = normalizeBoundary(event.end, event.allDay)
   const categories = shownCategories(event, context.categoryById)
-  const label = eventAssistiveLabel(event, calendar?.name, {
-    nameBlocked: calendar?.freeBusyOnly === true,
-  })
+  const nameBlocked = namesBusyTimes(calendar)
+  const label = eventAssistiveLabel(event, calendar?.name, { nameBlocked })
   // A busy time tells nothing about the event, its organizer included.
   const organizer =
     kind === 'blocked' ? '' : (event.organizer?.name || event.organizer?.email || '').trim()
@@ -355,7 +354,8 @@ export function toFullCalendarEvent(
   }
   return {
     id: event.id,
-    title: kind === 'blocked' ? tv(BUSY_TITLE) : event.title,
+    // `Busy (Car A)`: a resource or a "Busy times only" calendar is named, other busy times not.
+    title: kind === 'blocked' ? busyTitle(nameBlocked ? calendar?.name : null) : event.title,
     start,
     ...(end > start ? { end } : {}),
     allDay: event.allDay,

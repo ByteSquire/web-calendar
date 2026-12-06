@@ -364,12 +364,24 @@ describe('event mapping', () => {
       context('light', [calendar(), busyOnly]),
     )
     expect(input.className).toBe('app-evt app-evt-blocked app-evt-tentative')
+    expect(input.title).toBe('Busy (Bob)')
     expect(extendedProps(input).label).toBe(
-      'Busy, Wed, 28 Oct 2026, 09:00 to 10:00, Calendar Bob, tentative',
+      'Busy (Bob), Wed, 28 Oct 2026, 09:00 to 10:00, tentative',
     )
     // a blocked entry of another calendar still names nothing
     const other = toFullCalendarEvent(makeEvent({ isBlocked: true }), context())
+    expect(other.title).toBe('Busy')
     expect(extendedProps(other).label).toBe('Busy, Wed, 28 Oct 2026, 09:00 to 10:00')
+  })
+
+  it('names the resource of its busy times, on the entry and in the label', () => {
+    const van = calendar({ id: 'res:4', name: 'Van', type: 'resource', readOnly: true })
+    const input = toFullCalendarEvent(
+      makeEvent({ calendarId: 'res:4', title: '', isBlocked: true, resourceId: '4' }),
+      context('light', [calendar(), van]),
+    )
+    expect(input.title).toBe('Busy (Van)')
+    expect(extendedProps(input).label).toBe('Busy (Van), Wed, 28 Oct 2026, 09:00 to 10:00')
   })
 
   it('marks tentative and cancelled events', () => {
@@ -567,7 +579,7 @@ describe('buildEventDetails', () => {
     expect(details.bookedBy).toBe('Team')
   })
 
-  it('reveals nothing but Busy and the time for blocked events', () => {
+  it('reveals nothing but Busy, the time and the resource for its blocked events', () => {
     const { mock, lookups: maps } = lookups()
     const blocked = mock.events.find((item) => item.id === 'evt-van-blocked')!
     const details = buildEventDetails(
@@ -575,18 +587,28 @@ describe('buildEventDetails', () => {
       maps,
     )
     expect(details).toMatchObject({
-      title: 'Busy',
+      title: 'Busy (Van)',
       blocked: true,
       calendar: null,
       location: null,
-      resource: null,
+      resource: { name: 'Van', type: 'car', location: 'Garage' },
       bookedBy: null,
       description: null,
       categories: [],
       allDay: true,
       when: { time: 'All day' },
     })
-    expect(JSON.stringify(details)).not.toMatch(/Real|Van|Sales/)
+    expect(JSON.stringify(details)).not.toMatch(/Real|Sales/)
+  })
+
+  it('names nothing for the blocked events of other calendars', () => {
+    const { lookups: maps } = lookups()
+    const details = buildEventDetails(
+      makeEvent({ isBlocked: true, title: 'Real title', resourceId: 'res-van' }),
+      maps,
+    )
+    expect(details).toMatchObject({ title: 'Busy', calendar: null, resource: null })
+    expect(JSON.stringify(details)).not.toMatch(/Real|Van|Team/)
   })
 
   it('names the calendar of busy times the viewer sees as "Busy times only"', () => {
@@ -606,7 +628,7 @@ describe('buildEventDetails', () => {
       maps,
     )
     expect(details).toMatchObject({
-      title: 'Busy',
+      title: 'Busy (Bob)',
       blocked: true,
       calendar: { name: 'Bob', color: '#16a34a' },
       location: null,

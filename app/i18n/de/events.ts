@@ -2,6 +2,7 @@
 export const events: Readonly<Record<string, string>> = {
   // Booking flow, reasons and messages
   'Busy (pending)': 'Belegt (ausstehend)',
+  'Busy ({name}, pending)': 'Belegt ({name}, ausstehend)',
   'Booked by {name}': 'Gebucht von {name}',
   Organizer: 'Organisator',
   'Enter at most {max} characters.': 'Gib höchstens {max} Zeichen ein.',

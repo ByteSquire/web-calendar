@@ -168,6 +168,16 @@ describe('availabilityToEvents', () => {
     expect(events[1]!.isBlocked).toBeUndefined()
   })
 
+  it('names the resource of a pending blocked entry when it is known, never who booked it', () => {
+    const named = availabilityToEvents(response, {
+      displayTimeZone: ZONE,
+      titleOf: () => undefined,
+      resourceName: (id) => (id === 5 ? 'Van' : undefined),
+    })
+    expect(named[1]).toMatchObject({ title: 'Busy (Van, pending)', status: 'tentative' })
+    expect(named[1]).not.toHaveProperty('description')
+  })
+
   it('names the requester and uses the title of an event the browser has', () => {
     expect(events[2]).toMatchObject({
       title: 'Design workshop',

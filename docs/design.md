@@ -459,8 +459,11 @@ status, blocked, mine`, and an event without a calendar counts as blocked. `GET
   pre-check normally reads the htgroup file, so the two can disagree briefly.
 - **Built (part 2, client; unit tests pass, the e2e spec runs against mocked answers).** Each resource becomes a read-only
   calendar `res:<id>`, hidden by default. For the visible ones the loader asks the availability
-  route in pieces of at most 62 days and shows approved and blocked slots as hatched "Busy",
-  pending ones as tentative "Busy (pending)", the rest as "Booked by <name>" or the event's title.
+  route in pieces of at most 62 days and shows approved and blocked slots as hatched "Busy (Car
+  A)", pending ones as tentative "Busy (Car A, pending)", the rest as "Booked by <name>" or the
+  event's title. A blocked slot names the resource, which the viewer has in the sidebar anyway, on
+  the entry, in its accessible name and as the "Resource" row of the event sheet (its kind and
+  place too), never who booked it; other busy times hidden by access rules name nothing.
   The "Add event" dialog (top bar, a click on a date) and the
   event edit form have the resource fields and the "book right away" checkbox;
   the booking is requested after the save, and a refusal keeps the saved event and says why.
@@ -803,8 +806,10 @@ and an **iCal reader**. Events are read **live** and no long-lived copy is kept.
   read is a `free-busy-query` `REPORT` instead of a `calendar-query` (which Radicale refuses with
   403 there), cached like the others, and its periods become "Busy" blocks without titles in the
   viewer's zone (`app/utils/ical/free-busy.ts`, also used by calendar links); a tentative busy time
-  keeps the dashed edge. Unlike a resource's blocked time, such a block names its calendar (in its
-  accessible name and in the event sheet), which the viewer has in the sidebar anyway. A text filter
+  keeps the dashed edge. Like a resource's blocked time, such a block names its calendar ("Busy
+  (Bob)" on the entry, in its accessible name and the event sheet's title, and the sheet's
+  "Calendar" row), which the viewer has in the sidebar anyway. The split view's rows and columns
+  are the calendars already, so their entries keep "Busy" alone. A text filter
   never matches a blocked entry: it has no text of its own. A calendar link to it offers "Busy
   times only" alone (§8).
 - **Recurrence (FR-28)** — the browser expands every series (`RRULE`, `RDATE`, `EXDATE` and the

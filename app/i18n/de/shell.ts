@@ -244,6 +244,7 @@ export const shell: Readonly<Record<string, string>> = {
 
   // Events as read out and drawn
   Busy: 'Belegt',
+  'Busy ({name})': 'Belegt ({name})',
   'Calendar {name}': 'Kalender {name}',
   to: 'bis',
   'details hidden': 'Details verborgen',

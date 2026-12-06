@@ -158,6 +158,8 @@ export interface CalendarEvent {
   categoryNames?: string[]
   /** The iCal `ORGANIZER`: set for meetings, rarely for an event of one person. */
   organizer?: EventPerson
+  /** The iCal `ATTENDEE`s, at most 200: what search finds people by (not shown yet). */
+  attendees?: EventPerson[]
   /** Who made the event in this app (`X-WEB-CALENDAR-CREATOR`); absent if made elsewhere. */
   creator?: EventPerson
 }

@@ -985,3 +985,59 @@ describe('categories', () => {
     expect(h.store.selectedCategoryIds.value).toEqual([])
   })
 })
+
+describe('reading a range for search', () => {
+  const october = {
+    start: Temporal.PlainDate.from('2026-10-01'),
+    end: Temporal.PlainDate.from('2026-12-01'),
+  }
+
+  it('reads the calendars switched on, as the calendar does, and changes nothing it shows', async () => {
+    const h = harness()
+    h.data.objects.set(A, [
+      object(`${A}one.ics`, 'one', 'Alpha meeting', [
+        'ATTENDEE;CN=Anna Müller:mailto:anna@example.org',
+        'CATEGORIES:Work',
+      ]),
+    ])
+    await h.loader.start()
+    const shown = h.store.events.value
+    const loadedAt = h.status.lastLoadedAt.value
+    const shownCategories = h.store.categories.value
+    h.data.objects.set(B, new DavError('unavailable', 'down'))
+
+    const read = await h.loader.readRange(october)
+
+    // the same occurrence, with the same id, as the calendar has (choosing a result relies on it)
+    const alpha = read.events.find((event) => event.title === 'Alpha meeting')!
+    expect(shown.map((event) => event.id)).toContain(alpha.id)
+    expect(alpha.attendees).toEqual([{ name: 'Anna Müller', email: 'anna@example.org' }])
+    expect(alpha.categoryIds).toEqual(['auto:work'])
+    expect(read.failed).toEqual([{ calendarId: idB, error: 'Server unavailable' }])
+    // nothing of the calendar's own changed: events, problems, progress, categories
+    expect(h.store.events.value).toBe(shown)
+    expect(h.status.errors.value).toEqual({})
+    expect(h.status.lastLoadedAt.value).toBe(loadedAt)
+    expect(h.status.loading.value).toBe(false)
+    expect(h.store.categories.value).toBe(shownCategories)
+  })
+
+  it('leaves out calendars switched off and those shared as busy times only', async () => {
+    const h = harness({
+      collections: [
+        collection(A, 'Alpha'),
+        collection(B, 'Beta', { readOnly: true, freeBusyOnly: true }),
+      ],
+    })
+    h.data.freeBusy.set(B, 'BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n')
+    await h.loader.start()
+    h.read.mockClear()
+    await h.loader.readRange(october)
+    expect(h.read.mock.calls[0]![0]).toEqual([{ url: A, expand: false }])
+
+    h.store.setCalendarVisible(idA, false)
+    h.read.mockClear()
+    expect(await h.loader.readRange(october)).toEqual({ events: [], failed: [] })
+    expect(h.read).not.toHaveBeenCalled()
+  })
+})

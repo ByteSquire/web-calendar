@@ -91,8 +91,8 @@ test.describe('the one-row top bar when it runs short', () => {
     await expect(label).toBeVisible()
     await expect(add).not.toHaveAttribute('title')
 
-    // English needs 1136 px for the strip beside "Add" with its label, 1112 px beside the plus.
-    await page.setViewportSize({ width: 1120, height: 800 })
+    // English needs 1216 px for the strip beside "Add" with its label, 1184 px beside the plus.
+    await page.setViewportSize({ width: 1196, height: 800 })
     await expect(label).toBeHidden()
     await expect(add).toHaveAttribute('title', 'Add')
     expect(await stripOverflow()).toBeLessThanOrEqual(0)

@@ -579,15 +579,17 @@ export function createCalendarState(state: StateFactory, options: CalendarStateO
       ),
   )
 
-  const visibleEvents = computed(() =>
-    filterCalendarEvents(events.value, {
+  /** `list` as the calendar shows it: the calendars switched on, the filters and categories in use. */
+  function shownOf(list: readonly CalendarEvent[]): CalendarEvent[] {
+    return filterCalendarEvents(list, {
       visibleCalendarIds: new Set(visibleCalendarIds.value),
       filters: activeFilters.value,
       categoryIds: selectedCategoryIds.value,
       categories: categories.value,
       calendarOwners: calendarOwners.value,
-    }),
-  )
+    })
+  }
+  const visibleEvents = computed(() => shownOf(events.value))
   const visibleEventsInRange = computed(() =>
     eventsInRange(visibleEvents.value, visibleRange.value).sort(byStart),
   )
@@ -605,6 +607,16 @@ export function createCalendarState(state: StateFactory, options: CalendarStateO
 
   function today() {
     anchorDate.value = options.today()
+  }
+
+  /** Shows the period that holds `date`, in the view type that is shown (the date picker). */
+  function goToDate(date: Temporal.PlainDate) {
+    anchorDate.value = date
+  }
+
+  /** Today in the display zone (FR-29). */
+  function currentDay(): Temporal.PlainDate {
+    return options.today()
   }
 
   /**
@@ -948,6 +960,8 @@ export function createCalendarState(state: StateFactory, options: CalendarStateO
     prev,
     next,
     today,
+    goToDate,
+    currentDay,
     currentUser,
     views,
     calendars,
@@ -989,6 +1003,7 @@ export function createCalendarState(state: StateFactory, options: CalendarStateO
     deleteCategory,
     savingIds,
     visibleEvents,
+    shownOf,
     visibleEventsInRange,
     splitBands,
     addEvent,

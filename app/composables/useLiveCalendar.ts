@@ -13,13 +13,24 @@ import { useSavedSidebarOrder } from '~/composables/useSidebarOrder'
 import { useServerConfigState } from '~/composables/useServerConfigState'
 import { t } from '~/utils/i18n'
 import { fetchIcsText } from '~/utils/live/ics'
-import { createLiveLoader, type LiveLoader } from '~/utils/live/loader'
+import type { DateRange } from '~/utils/calendar-state'
+import { createLiveLoader, type LiveLoader, type RangeRead } from '~/utils/live/loader'
 import { isLiveConfig } from '~/utils/live/seed'
 import { createLiveStatusState } from '~/utils/live/status'
 import type { ResourceRight } from '~/utils/resources/types'
 
 // One loader per app: the layout creates it, `useLiveStatus` reaches it from anywhere.
 const loaders = new WeakMap<object, LiveLoader>()
+
+/**
+ * Reads the events of the calendars switched on for a range of dates, for search
+ * (`LiveLoader.readRange`). Null where there is no live calendar (demo mode, tests).
+ */
+export function useLiveRangeReader(): ((range: DateRange) => Promise<RangeRead>) | null {
+  const nuxtApp = useNuxtApp()
+  const loader = loaders.get(nuxtApp)
+  return loader ? (range) => loader.readRange(range) : null
+}
 
 /** The shared state the settings screen bumps when sources change (subscriptions, calendars). */
 export function useCalendarSourcesVersion() {

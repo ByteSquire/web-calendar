@@ -17,7 +17,12 @@
 //   wait for them, and each account is merged in as soon as its server has answered.
 import { computed, watch } from 'vue'
 import type { Ref } from 'vue'
-import type { Calendar, CalendarResource, CalendarUser } from '../../../shared/types/calendar'
+import type {
+  Calendar,
+  CalendarEvent,
+  CalendarResource,
+  CalendarUser,
+} from '../../../shared/types/calendar'
 import type { AvailabilityResponse } from '../../../shared/types/resources-api'
 import type { CalDavClient } from '../caldav/client'
 import { DavError } from '../caldav/errors'
@@ -25,7 +30,7 @@ import { t } from '../i18n'
 import type { CalendarReader } from '../caldav/reader'
 import type { DavCalendar } from '../caldav/types'
 import { toDavPath } from '../caldav/urls'
-import type { CalendarState } from '../calendar-state'
+import type { CalendarState, DateRange } from '../calendar-state'
 import {
   availabilityRanges,
   availabilityToEvents,
@@ -178,7 +183,18 @@ export interface LiveLoader {
   rememberPreference: (pref: ApiCalendarPref) => void
   /** Reload the sources; calls that overlap run one after the other. */
   loadSources: () => Promise<void>
+  /**
+   * The events of the calendars switched on in `range`, for search: read and expanded as the
+   * calendar reads them, without changing what it shows (see `readRange` below).
+   */
+  readRange: (range: DateRange) => Promise<RangeRead>
   dispose: () => void
+}
+
+/** What `readRange` found: the events, and the calendars that could not be read. */
+export interface RangeRead {
+  events: CalendarEvent[]
+  failed: { calendarId: string; error: string }[]
 }
 
 const defaultTimers: Timers = {
@@ -789,6 +805,55 @@ export function createLiveLoader(deps: LiveDeps): LiveLoader {
     if (stale(status.skipped.value)) status.skipped.value = keep(status.skipped.value)
   }
 
+  /**
+   * Reads the calendars switched on for `range` (dates in the display zone, the end exclusive) the
+   * way `loadEvents` does, with the same readers and the same iCalendar reader, so an event comes
+   * out with the same id, fields and redaction as on screen. It shares nothing that changes with
+   * the calendar's own loading: no tokens (a load running at the same time keeps its result), no
+   * progress line, no problems in the sidebar, no events or categories in the state. Calendars
+   * shared as busy times only are left out: they have no titles to find. The categories of the
+   * events are resolved against the current ones without adding any.
+   */
+  async function readRange(dates: DateRange): Promise<RangeRead> {
+    await start()
+    const calendars = visibleLoadable().filter((calendar) => !calendar.freeBusyOnly)
+    const context: ReadContext = {
+      displayTimeZone: deps.displayTimeZone(),
+      orgTimeZone: deps.orgTimeZone(),
+      range: loadRange(dates, deps.displayTimeZone(), 0),
+    }
+    const caldav = calendars.filter(
+      (calendar) => calendar.type === 'caldav' && !isExternalRef(calendar.id),
+    )
+    const ical = calendars.filter((calendar) => calendar.type === 'ical')
+    const external = new Map<number, Calendar[]>()
+    for (const calendar of calendars) {
+      const accountId = externalAccountIdOf(calendar.id)
+      if (accountId !== null)
+        external.set(accountId, [...(external.get(accountId) ?? []), calendar])
+    }
+    const outcomes = (
+      await Promise.all([
+        caldav.length > 0 ? readCaldav(caldav, context.range, false) : [],
+        ical.length > 0 ? readIcal(ical) : [],
+        ...[...external].map(([accountId, group]) =>
+          externalTrack ? externalTrack.read(accountId, group, context.range, false) : [],
+        ),
+      ])
+    ).flat()
+    const results = outcomes
+      .filter((outcome) => outcome.kind !== 'free-busy')
+      .map((outcome) => readCalendarEvents(outcome, context))
+      .filter((result) => !result.aborted)
+    const events = dedupeEvents(results.flatMap((result) => result.events))
+    return {
+      events: withCategoryIds(events, reconcileCategories(store.categories.value, events)),
+      failed: results.flatMap((result) =>
+        result.error === null ? [] : [{ calendarId: result.calendarId, error: result.error }],
+      ),
+    }
+  }
+
   /** The calendars to show events of: the visible ones that have events. */
   function visibleLoadable(): Calendar[] {
     const visible = new Set(store.visibleCalendarIds.value)
@@ -929,6 +994,7 @@ export function createLiveLoader(deps: LiveDeps): LiveLoader {
     retry,
     loadEvents,
     loadSources,
+    readRange,
     rememberPreference(pref) {
       preferences = [...preferences.filter((item) => item.ref !== pref.ref), pref]
     },

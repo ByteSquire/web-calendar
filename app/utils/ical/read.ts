@@ -64,6 +64,7 @@ interface Fields {
   status: EventStatus
   categoryNames: string[]
   organizer?: EventPerson
+  attendees?: EventPerson[]
   creator?: EventPerson
   lastModified?: string
   bookingMarks?: BookingMarks
@@ -292,9 +293,8 @@ const MAX_PERSON_TEXT = 200
  * A person property (ORGANIZER, X-WEB-CALENDAR-CREATOR): the CN parameter as the name and a
  * `mailto:` value as the address. Undefined when it names nobody.
  */
-function personOf(vevent: ICAL.Component, name: string): EventPerson | undefined {
-  const property = vevent.getFirstProperty(name)
-  if (!property) return undefined
+/** A person as a property names them: the name (CN) and the e-mail address of a `mailto:` value. */
+function personFrom(property: ICAL.Property): EventPerson | undefined {
   const cn = property.getParameter('cn')
   const rawName = (Array.isArray(cn) ? cn[0] : cn) ?? ''
   const value = property.getFirstValue()
@@ -305,6 +305,22 @@ function personOf(vevent: ICAL.Component, name: string): EventPerson | undefined
   if (text) person.name = text.slice(0, MAX_PERSON_TEXT)
   if (email) person.email = email.slice(0, MAX_PERSON_TEXT)
   return person.name || person.email ? person : undefined
+}
+
+function personOf(vevent: ICAL.Component, name: string): EventPerson | undefined {
+  const property = vevent.getFirstProperty(name)
+  return property ? personFrom(property) : undefined
+}
+
+/** At most this many guests of one event are kept (a mailing list as ATTENDEE can be long). */
+const MAX_ATTENDEES = 200
+
+/** The guests of an event (ATTENDEE); for search only. */
+function peopleOf(vevent: ICAL.Component, name: string): EventPerson[] {
+  return vevent
+    .getAllProperties(name)
+    .slice(0, MAX_ATTENDEES)
+    .flatMap((property) => personFrom(property) ?? [])
 }
 
 function fieldsOf(vevent: ICAL.Component, reader: Reader, uid: string): Fields {
@@ -320,6 +336,8 @@ function fieldsOf(vevent: ICAL.Component, reader: Reader, uid: string): Fields {
   if (location !== undefined) fields.location = location
   const organizer = personOf(vevent, 'organizer')
   if (organizer) fields.organizer = organizer
+  const attendees = peopleOf(vevent, 'attendee')
+  if (attendees.length > 0) fields.attendees = attendees
   const creator = personOf(vevent, 'x-web-calendar-creator')
   if (creator) fields.creator = creator
   if (reader.options.trustBookingProperties) {
@@ -366,6 +384,7 @@ function makeEvent(
   if (fields.description !== undefined) event.description = fields.description
   if (fields.location !== undefined) event.location = fields.location
   if (fields.organizer) event.organizer = { ...fields.organizer }
+  if (fields.attendees) event.attendees = fields.attendees.map((person) => ({ ...person }))
   if (fields.creator) event.creator = { ...fields.creator }
   if (etag !== undefined) event.etag = etag
   if (fields.lastModified !== undefined) event.lastModified = fields.lastModified

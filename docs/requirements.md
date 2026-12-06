@@ -222,6 +222,14 @@ minimum:
   Month and weekday names, date order and the words of the calendar grid follow the language,
   and so do the texts for screen readers. What people write (calendar, view and category names,
   event text) and the demo's sample events are not translated.
+- **FR-34** **Search for events**: a query finds the events whose title, place, description,
+  categories, organizer or guests (by name or e-mail address) hold every word of it, ignoring case
+  and accents. It looks in the calendars switched on, with the filters in use, in a range of dates
+  around today (one month back to one year ahead unless changed; the change is kept in that
+  browser). A repeating event is one result, at its next date (or its last one, when all are past).
+  Choosing a result shows its date and opens the event.
+- **FR-35** A **date picker** jumps to any date: the shown period opens a month calendar, and a
+  date chosen there shows the period that holds it, in the view type that is shown.
 
 ### 4.9 Third-party CalDAV access
 

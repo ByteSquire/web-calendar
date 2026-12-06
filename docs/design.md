@@ -1686,6 +1686,43 @@ Built on the **GroupOffice** baseline (FR-21…FR-25), mobile-friendly (FR-20).
   view shows one slot per day for it, also for a single day. The fields are part of the period
   buttons, not a new control elsewhere; they are only there while Custom range is chosen.
 - **Date navigation** (FR-23): previous / **today** / next.
+- **Date picker** (FR-35): the shown period is a button (`PeriodPicker.vue`) that opens a month
+  calendar (Nuxt UI's `UCalendar`, Reka UI: arrow keys, Page Up/Down for months, Enter; the week
+  starts on Monday; its labels follow the language). It takes the place of the period's title in
+  the date navigation from 1024 px and in the top bar's first row below that, so it adds no element.
+  The period is still announced politely after each step, by a live region beside the button (a
+  button that is a live region would announce its whole name on each change). Days are 44 px.
+- **Search** (FR-34): a magnifier in the top bar, beside Add, and Ctrl+K (⌘K on a Mac) open a
+  dialog (`SearchDialog.vue`, `composables/useEventSearch.ts`, `utils/event-search.ts`). Why a new
+  element: no existing place fits a search that has to be one press away on every screen; the
+  sidebar is closed on a phone and the `⋮` menu would hide it behind a second press. It is always
+  an icon; "Add" shrinks to its plus first when the row runs short. No single-key shortcut such as
+  "/": WCAG 2.1.4 asks a way to turn one off, and a modifier shortcut needs none. Ctrl+K does
+  nothing while a field has the focus, over another dialog, or on the page of a calendar link
+  (which has no search).
+  - _What is searched_: the events as the calendar shows them. On live data the loader reads the
+    calendars switched on for the range (`LiveLoader.readRange`) with the same readers and the same
+    iCalendar reader as the calendar, so an event has the same id, fields and redaction as on
+    screen, and nothing a private event or a "Busy times only" share hides is searchable. Calendars
+    shared as busy times only and resource entries are not searched. The read shares no state with
+    the calendar's own loading (no tokens, progress line, problems or categories). Then the
+    calendars switched on, the filters and the categories in use apply (`shownOf`, as for the
+    calendar). A query matches when each of its words (at most 10, 200 characters) is in the title,
+    place, description, categories, organizer, guests (ATTENDEE, read for this, at most 200 per
+    event) or the person who made it in the app; case and accents are ignored ("muller" finds
+    "Müller", "strasse" "Straße"; "Mueller" does not). The events are read once when the dialog
+    opens or the range changes; the query is matched in the page while it is typed. In demo mode
+    the events in memory are searched.
+  - _The range_: a "From … to …" line in the dialog, one month back to one year ahead unless
+    changed, at most 3 × 366 days. A change is kept in this browser as days before and after today,
+    so it moves on with the days; "Default range" goes back. A calendar that could not be read is
+    named in the dialog, not in the sidebar's problems.
+  - _Results_: a repeating event is one result, at its next occurrence that matched (or its last,
+    when all are past), marked "repeats"; grouped after matching, so a changed occurrence that
+    matches alone is found. Upcoming results first, soonest first, then the past ones, latest
+    first. The count is a polite status. Choosing a result shows its date in the view type that is
+    shown (from another page it goes to the calendar first) and opens the event once the calendar
+    has loaded it; if it does not arrive within 10 s, a toast says so.
 - **Add** (FR-24) and **overflow (`⋮`) menu** (FR-25). "Add" and a click on a date open the
   "Add event" dialog: title, calendar, start and end (with "All day"), on live data the repeat
   rule, the folding **Details** (location, description; the demo keeps them too), and the

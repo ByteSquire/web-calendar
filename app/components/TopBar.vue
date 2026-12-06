@@ -42,18 +42,24 @@
       />
       <!-- Below 1024 px the shown period takes the place of the app name; DateNav hides its label. -->
       <!-- Two action buttons share the row at 360 px: there the label is smaller and may use two lines. -->
-      <span
-        class="min-w-0 line-clamp-2 text-sm leading-tight whitespace-normal sm:line-clamp-none sm:truncate sm:text-base sm:whitespace-nowrap lg:hidden"
-        aria-live="polite"
-        aria-atomic="true"
-        >{{ rangeLabel }}</span
-      >
+      <PeriodPicker compact class="lg:hidden" />
     </div>
     <div ref="strip" class="top-bar-strip scroll-px-2">
       <DateNav class="shrink-0" />
       <ViewSwitcher class="shrink-0" />
     </div>
     <div class="top-bar-actions">
+      <!-- Search (FR-34): the one new button of the top bar; Ctrl+K (⌘K) opens it too. -->
+      <UButton
+        v-if="!linkView"
+        icon="i-lucide-search"
+        color="neutral"
+        variant="ghost"
+        :aria-label="t('Search events')"
+        :title="searchTitle"
+        aria-keyshortcuts="Control+K Meta+K"
+        @click="searchOpen = true"
+      />
       <!-- Named by aria-label also when only the plus shows; the title names it on hover then. -->
       <UButton
         v-if="!linkView"
@@ -84,8 +90,24 @@ import { locale, t } from '~/utils/i18n'
 import { ADD_LABEL_SHOWN, contentWidth, fitAddLabel } from '~/utils/top-bar-fit'
 
 const { sidebarOpen, toggleSidebar, openAddEvent, rangeLabel } = useCalendarState()
+
 const { loading } = useLiveStatus()
 const linkView = useCalendarLinkView()
+const searchOpen = useEventSearchOpen()
+// The shortcut in the button's tooltip, so it can be found: ⌘K on a Mac, Ctrl+K elsewhere.
+const isMac = import.meta.client && /Mac|iPhone|iPad/.test(navigator.platform)
+const searchTitle = computed(() =>
+  t('Search events ({shortcut})', { shortcut: isMac ? '⌘K' : 'Ctrl+K' }),
+)
+// Ctrl+K (⌘K): not while typing in a field (defineShortcuts skips those), not over another dialog,
+// and not on the page of a calendar link. A single key such as "/" is not used: WCAG 2.1.4 asks a
+// way to turn such a shortcut off, and a modifier shortcut needs none.
+defineShortcuts({
+  meta_k: () => {
+    if (linkView.value || document.querySelector('[role="dialog"]')) return
+    searchOpen.value = true
+  },
+})
 // The heading on paper (main.css draws it from the attribute, so the page has no second copy of
 // the period for assistive technology or a search to find).
 const printTitle = computed(() =>

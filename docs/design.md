@@ -1787,10 +1787,24 @@ Built on the **GroupOffice** baseline (FR-21…FR-25), mobile-friendly (FR-20).
   hours and the all-day row). A repeating event asks "which events?" first (`EventMoveDialogs`),
   and Cancel puts it back; a failed save puts it back with the reason; success says "Event
   updated". A booked resource follows the event as it does for an edit. In demo mode the event
-  moves in memory, for the calendars of the app that are not read-only. Moving an event to another
-  calendar is not offered (it would be a copy and a delete with rights on both sides). Dragging is
-  not the only way (WCAG 2.5.7): Edit changes the time with the keyboard and on a touch screen,
-  where a long press would fight with scrolling.
+  moves in memory, for the calendars of the app that are not read-only. A drag never changes the
+  calendar; the Edit dialog does (below). Dragging is not the only way (WCAG 2.5.7): Edit changes
+  the time with the keyboard and on a touch screen, where a long press would fight with scrolling.
+- **Another calendar** (FR-9): the Edit dialog's Calendar field, read-only before, is a select of
+  the calendars the person can write to (`writableCalendars`, as for Add), so moving needs no new
+  control and works the same on a phone and a desktop. Saving another calendar writes the event,
+  with any changes of the form, into that calendar under its own resource name (a fresh one if the
+  name is taken there, `If-None-Match: *`), then deletes it from the old one with the ETag just
+  fetched (`editEvent` with `moveTo`, `utils/writes/orchestrate.ts`); both calendars are reloaded
+  and the toast says "Moved to <calendar>". The copy comes first, so a failure in between leaves
+  the event twice and says so, never loses it. Only a whole resource moves: a single event, or a
+  series edited as "All events"; for "This event" and "This and following" the select is
+  switched off (`disabled`, so it neither opens nor looks like text to edit) and an info line under
+  it, tied to it with `aria-describedby`, gives the way out ("edit all events of the series"). The UID stays, so the
+  resource bookings of the event follow it (the reconcile finds the UID in another calendar of the
+  booker and stores the new path, §5); a move together with a new time is a changed slot and goes
+  to the manager, as the same change in place would. The gateway's pre-check and Radicale check
+  the rights on both sides. Not in demo mode, where Edit is not offered.
 - **Search** (FR-34): a magnifier in the top bar, beside Add, and Ctrl+K (⌘K on a Mac) open a
   dialog (`SearchDialog.vue`, `composables/useEventSearch.ts`, `utils/event-search.ts`). Why a new
   element: no existing place fits a search that has to be one press away on every screen; the

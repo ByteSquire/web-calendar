@@ -133,7 +133,7 @@ test('asks which events before editing one of a series, and changes only that on
   await expect(form).toBeVisible()
   await expect(form.getByText('Changing this event only.')).toBeVisible()
   await expect(form.getByLabel('Title')).toBeFocused()
-  await expect(form.getByLabel('Calendar')).toHaveAttribute('readonly', '')
+  await expect(form.getByLabel('Calendar')).toBeDisabled()
   expect(await scanDialogs()).toEqual([])
 
   await form.getByLabel('Title').fill(EDITED)

@@ -110,6 +110,15 @@ export const events: Readonly<Record<string, string>> = {
     'Beim Speichern des Termins ist etwas schiefgegangen. Versuche es erneut.',
   'Event added': 'Termin hinzugefügt',
   'Event updated': 'Termin aktualisiert',
+  'Moved to {calendar}': 'Verschoben nach {calendar}',
+  'Only a whole series can move to another calendar. Edit all events of the series.':
+    'Nur eine ganze Serie kann in einen anderen Kalender. Bearbeite alle Termine der Serie.',
+  'The event was copied to the other calendar, but could not be removed from this one, so it may now appear twice. The calendars have been reloaded; delete the extra copy.':
+    'Der Termin wurde in den anderen Kalender kopiert, konnte aber nicht aus diesem entfernt werden und steht jetzt vielleicht doppelt da. Die Kalender wurden neu geladen; lösche die überzählige Kopie.',
+  'To move a repeating event to another calendar, edit all events of the series.':
+    'Um einen wiederkehrenden Termin in einen anderen Kalender zu verschieben, bearbeite alle Termine der Serie.',
+  'This calendar is not available any more. Choose another one.':
+    'Dieser Kalender ist nicht mehr verfügbar. Wähle einen anderen.',
   'Nothing to save': 'Nichts zu speichern',
   'Event deleted': 'Termin gelöscht',
   'Event was already deleted': 'Termin war schon gelöscht',

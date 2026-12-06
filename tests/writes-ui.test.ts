@@ -16,7 +16,7 @@ import {
 import { defineComponent, h } from 'vue'
 import { clearNuxtState } from '#app'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
-import { EventSheet, AddEventModal, UApp } from '#components'
+import { EventSheet, AddEventModal, UApp, USelect } from '#components'
 import { useCalendarState } from '~/composables/useCalendarState'
 import { useServerConfigState } from '~/composables/useServerConfigState'
 import type { Calendar, CalendarEvent } from '../shared/types/calendar'
@@ -500,6 +500,34 @@ describe('the event sheet on live data', () => {
       expect(sheet.isConnected).toBe(false)
       // The sheet took the focus back to where it had been when the event was opened.
       expect(document.activeElement).toBe(opener)
+    })
+
+    it('moves an event to another calendar: written there, deleted here, both reloaded', async () => {
+      const HOME_HREF = '/caldav/alice/home/'
+      const { event, href } = seedEvent(NEW_INPUT)
+      const { state } = await open(event)
+      state.calendars.value = [
+        ...calendars,
+        { ...calendars[0]!, id: `dav:${HOME_HREF}`, name: 'Home', href: HOME_HREF },
+      ]
+      await pressed('Edit')
+      await vi.waitFor(() => expect(dialogs()).toHaveLength(2))
+      // Reka's options answer pointer events happy-dom does not send: the select is told directly.
+      app!
+        .findAllComponents(USelect)
+        .find((select) => select.props('modelValue') === WORK)!
+        .vm.$emit('update:modelValue', `dav:${HOME_HREF}`)
+      buttonIn(top(), 'Save')!.click()
+
+      await vi.waitFor(() => expect(state.selectedEventId.value).toBeNull())
+      const name = href.split('/').pop()
+      expect(server.calls.map((call) => [call.method, call.url])).toEqual([
+        ['GET', href],
+        ['PUT', `${HOME_HREF}${name}`],
+        ['DELETE', href],
+      ])
+      expect(invalidated).toEqual([WORK_HREF, HOME_HREF])
+      await vi.waitFor(() => expect(document.body.textContent).toContain('Moved to Home'))
     })
 
     it('puts the focus back on Edit when the form is cancelled', async () => {

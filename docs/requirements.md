@@ -127,7 +127,8 @@ out). Views appear at the **top of the sidebar**.
   iCal subscriptions, may reach. Administrators cannot reference external accounts in
   shared views.
 - **FR-9** _(nice to have)_ CalDAV sync is **two-way** — users can create/edit
-  events that write back to the CalDAV server.
+  events that write back to the CalDAV server, and move an event to another calendar they can
+  write to.
 - **FR-10** Calendar data is **fetched live** for the visible date range and cached
   only briefly; users can **refresh on demand**. There is no background sync.
 - **FR-11** Calendars are **user-defined and flexible** — the system does **not

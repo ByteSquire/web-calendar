@@ -1,5 +1,6 @@
 <!--
-  The fields of the event dialogs, shared by "Add event" (create) and "Edit": title, calendar,
+  The fields of the event dialogs, shared by "Add event" (create) and "Edit": title, calendar (in
+  Edit a choice when the event can move to another calendar, else shown with the reason),
   then the start and end with "All day" in a region that folds away, then, on live data, for a
   new event the repeat rule, for an existing one the status and the categories, and a second
   region that folds away with the location, the organizer and the description. The parent owns the form (v-model) and the validation messages; the model and
@@ -23,7 +24,7 @@
     </UFormField>
 
     <UFormField
-      v-if="mode === 'create'"
+      v-if="mode === 'create' || movable"
       :label="t('Calendar')"
       name="calendarId"
       required
@@ -55,17 +56,31 @@
         </template>
       </USelect>
     </UFormField>
-    <!-- Moving an event to another calendar is not offered: the calendar is shown, not editable. -->
-    <UFormField v-else :label="t('Calendar')" name="calendarId">
-      <UInput :model-value="calendarName" readonly class="w-full">
-        <template v-if="selectedCalendar" #leading>
+    <!-- An event that cannot move (one occurrence of a series) shows its calendar as a select that
+         is plainly switched off, and says why under it. -->
+    <UFormField v-else :label="t('Calendar')" name="calendarId" :help="calendarNote || undefined">
+      <USelect
+        :model-value="form.calendarId"
+        :items="fixedCalendarItems"
+        disabled
+        class="w-full"
+        :ui="SELECT_UI"
+      >
+        <template #leading>
           <span
+            v-if="selectedCalendar"
             class="size-3 rounded-full"
             :style="{ backgroundColor: selectedCalendar.color }"
             aria-hidden="true"
           />
         </template>
-      </UInput>
+      </USelect>
+      <template v-if="calendarNote" #help>
+        <span class="flex items-start gap-1.5 text-default">
+          <UIcon name="i-lucide-info" class="mt-0.5 size-4 shrink-0 text-info" aria-hidden="true" />
+          {{ calendarNote }}
+        </span>
+      </template>
     </UFormField>
 
     <FormRegion v-model:open="whenOpen" :title="t('Start and end')" :summary="whenSummary(form)">
@@ -271,10 +286,14 @@ const props = withDefaults(
     errors?: EventFormErrors
     /** Draw repeat (new), status and categories (existing): live data. */
     extended?: boolean
-    /** The calendars a new event can go to. */
+    /** The calendars a new event can go to, or an existing one can move to (`movable`). */
     calendars?: readonly { id: string; name: string; color: string }[]
-    /** The calendar of an existing event (shown, not changeable). */
+    /** Edit: the calendar is a choice from `calendars`, so the event moves when it changes. */
+    movable?: boolean
+    /** The calendar of an existing event that cannot move (shown, not changeable). */
     calendarName?: string
+    /** Why the calendar of an existing event cannot change; shown under it. */
+    calendarNote?: string
     /** Names offered as categories; the event's own are kept even when they are not listed. */
     categoryNames?: readonly string[]
     /** The viewer's display zone, named in the help text of the times. */
@@ -285,7 +304,9 @@ const props = withDefaults(
     errors: () => ({}),
     extended: false,
     calendars: () => [],
+    movable: false,
     calendarName: '',
+    calendarNote: '',
     categoryNames: () => [],
     timeZone: '',
   },
@@ -350,6 +371,10 @@ const calendarItems = computed(() =>
     color: calendar.color,
   })),
 )
+// The calendar of an event that cannot move: its own name, as the one item of a switched-off select.
+const fixedCalendarItems = computed(() => [
+  { label: props.calendarName, value: form.value.calendarId },
+])
 const selectedCalendar = computed(() =>
   props.calendars.find((calendar) => calendar.id === form.value.calendarId),
 )

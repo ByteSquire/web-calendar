@@ -567,6 +567,154 @@ describe('editEvent: recurring events', () => {
   })
 })
 
+describe('editEvent: moving to another calendar', () => {
+  const OTHER = '/caldav/alice/home/'
+  const single: NewEventInput = {
+    title: 'Dentist',
+    when: when('2026-11-05T09:00', '2026-11-05T10:00'),
+  }
+  const nameOf = (href: string) => href.split('/').pop()!
+
+  it('writes the event into the other calendar first, then deletes it here with the fetched ETag', async () => {
+    const server = new FakeCalendarServer()
+    const { href, ics, uid } = seedEvent(server, single)
+    const etag = server.touch(href)
+    const env = makeEnv(server)
+    const outcome = await editEvent(env.deps, {
+      target: target(href),
+      scope: null,
+      changes: {},
+      moveTo: OTHER,
+    })
+    const moved = `${OTHER}${nameOf(href)}`
+    expect(outcome).toEqual({
+      ok: true,
+      unchanged: false,
+      split: false,
+      movedTo: { href: moved, calendarHref: OTHER },
+    })
+    expect(server.calls.map((call) => [call.method, call.url])).toEqual([
+      ['GET', href],
+      ['PUT', moved],
+      ['DELETE', href],
+    ])
+    expect(server.calls[1]!.create).toBe(true)
+    expect(server.calls[2]!.etag).toBe(etag)
+    // The same resource, UID included, so resource bookings follow it.
+    expect(server.dataOf(moved)).toBe(ics)
+    expect(server.dataOf(moved)).toContain(`UID:${uid}`)
+    expect(server.resources.has(href)).toBe(false)
+    expect(env.invalidated).toEqual([CALENDAR, OTHER])
+    expect(env.refreshes()).toBe(1)
+  })
+
+  it('moves the edited event in one write when fields change as well', async () => {
+    const server = new FakeCalendarServer()
+    const { href } = seedEvent(server, single)
+    const env = makeEnv(server)
+    const outcome = await editEvent(env.deps, {
+      target: target(href),
+      scope: null,
+      changes: { title: 'Dentist (moved)' },
+      moveTo: OTHER.slice(0, -1),
+    })
+    expect(outcome.ok).toBe(true)
+    expect(server.callsOf('PUT')).toHaveLength(1)
+    expect(contentLines(server.dataOf(`${OTHER}${nameOf(href)}`))).toContain(
+      'SUMMARY:Dentist (moved)',
+    )
+    expect(server.resources.has(href)).toBe(false)
+  })
+
+  it('treats the same calendar as no move', async () => {
+    const server = new FakeCalendarServer()
+    const { href } = seedEvent(server, single)
+    const env = makeEnv(server)
+    const outcome = await editEvent(env.deps, {
+      target: target(href),
+      scope: null,
+      changes: {},
+      moveTo: CALENDAR.slice(0, -1),
+    })
+    expect(outcome).toEqual({ ok: true, unchanged: true, split: false })
+    expect(server.calls).toEqual([])
+  })
+
+  it('takes a fresh name when the name is taken in the other calendar', async () => {
+    const server = new FakeCalendarServer()
+    const { href } = seedEvent(server, single)
+    server.seed(`${OTHER}${nameOf(href)}`, 'someone else')
+    const env = makeEnv(server)
+    const outcome = await editEvent(env.deps, {
+      target: target(href),
+      scope: null,
+      changes: {},
+      moveTo: OTHER,
+    })
+    expect(outcome.ok).toBe(true)
+    const puts = server.callsOf('PUT')
+    expect(puts).toHaveLength(2)
+    expect(puts[1]!.url).toMatch(new RegExp(`^${OTHER}[0-9a-f-]{36}\\.ics$`))
+    expect(server.dataOf(`${OTHER}${nameOf(href)}`)).toBe('someone else')
+    expect(server.resources.has(href)).toBe(false)
+  })
+
+  it('moves a whole series, and refuses one occurrence without a request', async () => {
+    const server = new FakeCalendarServer()
+    const { href } = seedEvent(server)
+    const env = makeEnv(server)
+    const one = failureOf(
+      await editEvent(env.deps, {
+        target: recurringTarget(href, OCCURRENCE.third),
+        scope: 'this',
+        changes: {},
+        moveTo: OTHER,
+      }),
+    )
+    expect(one).toMatchObject({ kind: 'invalid-input', closeForm: false })
+    expect(one.message).toMatch(/whole series/)
+    expect(server.calls).toEqual([])
+
+    const all = await editEvent(env.deps, {
+      target: recurringTarget(href, OCCURRENCE.third),
+      scope: 'all',
+      changes: {},
+      moveTo: OTHER,
+    })
+    expect(all.ok).toBe(true)
+    expect(instants(server.dataOf(`${OTHER}${nameOf(href)}`))).toHaveLength(6)
+    expect(server.resources.has(href)).toBe(false)
+  })
+
+  it('changes nothing when the other calendar refuses the event', async () => {
+    const server = new FakeCalendarServer()
+    const { href, ics } = seedEvent(server, single)
+    server.failNext('PUT', 'forbidden')
+    const env = makeEnv(server)
+    const failure = failureOf(
+      await editEvent(env.deps, { target: target(href), scope: null, changes: {}, moveTo: OTHER }),
+    )
+    expect(failure).toMatchObject({ kind: 'forbidden', reload: false, closeForm: false })
+    expect(server.callsOf('DELETE')).toHaveLength(0)
+    expect(server.dataOf(href)).toBe(ics)
+  })
+
+  it('keeps the copy, and says so, when the event cannot leave the old calendar', async () => {
+    const server = new FakeCalendarServer()
+    const { href, ics } = seedEvent(server, single)
+    server.failNext('DELETE', 'conflict')
+    const env = makeEnv(server)
+    const failure = failureOf(
+      await editEvent(env.deps, { target: target(href), scope: null, changes: {}, moveTo: OTHER }),
+    )
+    expect(failure).toMatchObject({ kind: 'partial', reload: true, closeForm: true })
+    expect(failure.message).toMatch(/copied to the other calendar/)
+    expect(server.dataOf(href)).toBe(ics)
+    expect(server.dataOf(`${OTHER}${nameOf(href)}`)).toBe(ics)
+    expect(env.invalidated).toEqual([CALENDAR, OTHER])
+  })
+})
+
 describe('deleteEvent', () => {
   it('deletes a single event with the ETag of the fetched copy', async () => {
     const server = new FakeCalendarServer()

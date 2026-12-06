@@ -1,8 +1,9 @@
 <!--
-  Edit dialog (FR-9): the form of "Add event" filled with an existing event. The calendar is shown
-  but cannot be changed (moving an event between calendars is not offered). It reports only the
-  fields the person changed (`submit`), and shows `error` when saving failed; the caller does the
-  writing and closes the dialog. The caller has already asked which events of a series are meant
+  Edit dialog (FR-9): the form of "Add event" filled with an existing event. Choosing another
+  calendar moves the event there, among the calendars the person can write to; one occurrence of a
+  series cannot move ("This event", "This and following"), so its calendar is shown with the reason.
+  It reports only the fields the person changed and the new calendar (`submit`), and shows `error`
+  when saving failed; the caller does the writing and closes the dialog. The caller has already asked which events of a series are meant
   (`scope`), the dialog only says it.
 
   Focus: into the title when it opens; back to `returnFocusTo` when it closes without a save.
@@ -33,7 +34,9 @@
           :errors="errors"
           extended
           :calendars="calendarList"
+          :movable="movable"
           :calendar-name="calendar?.name ?? ''"
+          :calendar-note="calendarNote"
           :category-names="categoryNames"
           :time-zone="timeZone"
         />
@@ -82,6 +85,7 @@ import {
   validateEventForm,
   type EventForm,
 } from '~/utils/writes/event-form'
+import { writableCalendars } from '~/utils/writes/rules'
 import type { ScopeChoice } from '~/utils/writes/types'
 
 const props = withDefaults(
@@ -111,14 +115,17 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   'update:open': [open: boolean]
-  /** `booking`: the resources to book for the event, only when "Book right away" is checked. */
-  submit: [changes: EventChanges, booking?: BookableResource[]]
+  /**
+   * `booking`: the resources to book for the event, only when "Book right away" is checked.
+   * `calendarId`: the calendar to move the event to, only when the person chose another one.
+   */
+  submit: [changes: EventChanges, booking?: BookableResource[], calendarId?: string]
 }>()
 useBackDismiss(toRef(props, 'open'), () => emit('update:open', false))
 
 const timeZone = useDisplayTimeZone()
 const { bookable } = useResourceRights()
-const { resources } = useCalendarState()
+const { calendars, resources } = useCalendarState()
 const fields = useTemplateRef('fields')
 const formElement = useTemplateRef('formElement')
 
@@ -155,12 +162,32 @@ const conflicts = useSlotConflicts({
   own: () => (props.event ? { id: props.event.id, uid: props.event.uid } : null),
 })
 
-const calendarList = computed(() => (props.calendar ? [props.calendar] : []))
+// Another calendar (FR-9): the whole resource moves, so a single event or all events of a series.
+const writable = computed(() => writableCalendars(calendars.value))
+const movable = computed(
+  () =>
+    (!props.event?.recurring || props.scope === 'all') &&
+    props.calendar !== null &&
+    writable.value.some((item) => item.id === props.calendar?.id) &&
+    writable.value.length > 1,
+)
+const calendarList = computed(() =>
+  movable.value ? writable.value : props.calendar ? [props.calendar] : [],
+)
+const calendarNote = computed(() =>
+  props.event?.recurring && props.scope !== 'all' && writable.value.length > 1
+    ? t('To move a repeating event to another calendar, edit all events of the series.')
+    : '',
+)
 const errors = computed(() =>
   submitted.value && form.value
-    ? validateEventForm(form.value, [form.value.calendarId], {
-        ...(original.value ? { original: original.value } : {}),
-      })
+    ? validateEventForm(
+        form.value,
+        calendarList.value.map((item) => item.id),
+        {
+          ...(original.value ? { original: original.value } : {}),
+        },
+      )
     : {},
 )
 
@@ -217,7 +244,12 @@ async function onSubmit() {
   const chosen = bookNow.value
     ? offered.value.filter((item) => chosenResources.value.includes(item.id))
     : []
-  if (chosen.length > 0) emit('submit', changes, chosen)
+  const moveTo =
+    movable.value && form.value.calendarId !== original.value.calendarId
+      ? form.value.calendarId
+      : undefined
+  if (moveTo) emit('submit', changes, chosen.length > 0 ? chosen : undefined, moveTo)
+  else if (chosen.length > 0) emit('submit', changes, chosen)
   else emit('submit', changes)
 }
 </script>

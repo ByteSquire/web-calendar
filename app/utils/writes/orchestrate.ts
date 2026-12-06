@@ -17,6 +17,7 @@ import {
   type NewEventInput,
   type WriteContext,
 } from '../ical/write'
+import { t } from '../i18n'
 import { describeWriteError, isNotFoundError, type WriteAction } from './messages'
 import type { EventTarget, ScopeChoice, WriteDeps, WriteFailure, WriteOutcome } from './types'
 
@@ -51,9 +52,9 @@ function writeContext(deps: WriteDeps): WriteContext {
   }
 }
 
-/** Forget the cached answer for the calendar and load again; a failed reload is the loader's to show. */
-async function reload(deps: WriteDeps, calendarHref: string): Promise<void> {
-  deps.reader.invalidate(calendarHref)
+/** Forget the cached answers for the calendars and load again; a failed reload is the loader's to show. */
+async function reload(deps: WriteDeps, ...calendarHrefs: string[]): Promise<void> {
+  for (const href of calendarHrefs) deps.reader.invalidate(href)
   try {
     await deps.refresh()
   } catch {
@@ -65,11 +66,11 @@ async function failed(
   deps: WriteDeps,
   error: unknown,
   action: WriteAction,
-  calendarHref: string,
-  options: { scope?: ScopeChoice | null; partial?: boolean } = {},
+  calendarHrefs: string | string[],
+  options: { scope?: ScopeChoice | null; partial?: boolean; copied?: boolean } = {},
 ): Promise<{ ok: false; failure: WriteFailure }> {
   const failure = describeWriteError(error, action, options)
-  if (failure.reload) await reload(deps, calendarHref)
+  if (failure.reload) await reload(deps, ...[calendarHrefs].flat())
   return { ok: false, failure }
 }
 
@@ -115,6 +116,24 @@ export interface EditArgs {
   scope: ScopeChoice | null
   /** Only the fields the person changed. */
   changes: EventChanges
+  /**
+   * The collection to move the event to (`Calendar.href`), when the person chose another calendar.
+   * Only a whole resource moves: a single event, or a series with the scope "all".
+   */
+  moveTo?: string
+}
+
+/** Where the event is after a move. */
+export interface MovedTo {
+  href: string
+  calendarHref: string
+}
+
+/** The last path segment of a resource URL (`abc.ics`), kept when the resource moves. */
+function resourceName(href: string): string {
+  const name = href.replace(/\/+$/, '').split('/').pop()
+  if (!name) throw new EditError('invalid-input', `No resource name in ${href}`)
+  return name
 }
 
 /**
@@ -122,37 +141,87 @@ export interface EditArgs {
  * the one in the calendar state, which may be older. "This and following" can produce a second
  * resource: it is written first, so a failure afterwards leaves a duplicate instead of losing the
  * later events.
+ *
+ * With `moveTo` the (edited) resource is written into the other calendar first, under its own name
+ * (a fresh one if that name is taken there), and then deleted from the old one with the fetched
+ * ETag. A failure between the two leaves a copy, never a loss, and says so. The UID stays, so the
+ * resource bookings of the event follow it (the reconcile finds the UID in the other calendar).
  */
 export async function editEvent(
   deps: WriteDeps,
   args: EditArgs,
-): Promise<WriteOutcome<{ unchanged: boolean; split: boolean }>> {
+): Promise<WriteOutcome<{ unchanged: boolean; split: boolean; movedTo?: MovedTo }>> {
   const { target, changes } = args
-  if (Object.keys(changes).length === 0) return { ok: true, unchanged: true, split: false }
+  const moveTo =
+    args.moveTo && ensureTrailingSlash(args.moveTo) !== ensureTrailingSlash(target.calendarHref)
+      ? ensureTrailingSlash(args.moveTo)
+      : null
+  if (Object.keys(changes).length === 0 && !moveTo) {
+    return { ok: true, unchanged: true, split: false }
+  }
 
   let wroteNewHalf = false
+  let copied = false
+  let movedTo: MovedTo | null = null
   try {
     const scope = editScopeFor(target, args.scope)
+    if (moveTo && scope.kind !== 'series') {
+      throw new EditError(
+        'invalid-input',
+        t('Only a whole series can move to another calendar. Edit all events of the series.'),
+      )
+    }
     const object = await deps.client.getObject(target.href)
-    const result = editEventResource(object.data, scope, changes, writeContext(deps))
-    if (result.updated === object.data && result.created === null) {
+    const result =
+      Object.keys(changes).length > 0
+        ? editEventResource(object.data, scope, changes, writeContext(deps))
+        : { updated: object.data, created: null }
+    if (!moveTo && result.updated === object.data && result.created === null) {
       return { ok: true, unchanged: true, split: false }
     }
-    if (result.created) {
-      await deps.client.putObject({
-        url: resourceUrl(target.calendarHref, result.created.uid),
-        data: result.created.ics,
-        create: true,
-      })
-      wroteNewHalf = true
+    if (moveTo) {
+      const data = result.updated ?? object.data
+      let url = `${moveTo}${resourceName(target.href)}`
+      try {
+        await deps.client.putObject({ url, data, create: true })
+      } catch (error) {
+        // The name is taken in the other calendar: the event goes in under a fresh one.
+        if (!(error instanceof DavError && error.kind === 'exists')) throw error
+        url = `${moveTo}${encodeURIComponent(globalThis.crypto.randomUUID())}.ics`
+        await deps.client.putObject({ url, data, create: true })
+      }
+      copied = true
+      await deps.client.deleteObject(target.href, object.etag)
+      movedTo = { href: url, calendarHref: moveTo }
+    } else {
+      if (result.created) {
+        await deps.client.putObject({
+          url: resourceUrl(target.calendarHref, result.created.uid),
+          data: result.created.ics,
+          create: true,
+        })
+        wroteNewHalf = true
+      }
+      if (result.updated === null) await deps.client.deleteObject(target.href, object.etag)
+      else
+        await deps.client.putObject({ url: target.href, data: result.updated, etag: object.etag })
     }
-    if (result.updated === null) await deps.client.deleteObject(target.href, object.etag)
-    else await deps.client.putObject({ url: target.href, data: result.updated, etag: object.etag })
   } catch (error) {
-    return failed(deps, error, 'edit', target.calendarHref, {
-      scope: args.scope,
-      partial: wroteNewHalf,
-    })
+    return failed(
+      deps,
+      error,
+      'edit',
+      moveTo ? [target.calendarHref, moveTo] : target.calendarHref,
+      {
+        scope: args.scope,
+        partial: wroteNewHalf,
+        copied,
+      },
+    )
+  }
+  if (movedTo) {
+    await reload(deps, target.calendarHref, movedTo.calendarHref)
+    return { ok: true, unchanged: false, split: false, movedTo }
   }
   await reload(deps, target.calendarHref)
   return { ok: true, unchanged: false, split: wroteNewHalf }

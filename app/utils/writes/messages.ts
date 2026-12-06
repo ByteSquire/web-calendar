@@ -13,6 +13,8 @@ export interface DescribeOptions {
   scope?: ScopeChoice | null
   /** The new half of a split series was already written when this error happened. */
   partial?: boolean
+  /** A moved event was already written into the other calendar when this error happened. */
+  copied?: boolean
 }
 
 export const CHANGED_BY_SOMEONE_ELSE = N_(
@@ -168,6 +170,19 @@ function describePartial(cause: WriteFailure): WriteFailure {
   }
 }
 
+/** A moved event that is in the other calendar already but could not leave the old one. */
+function describeCopied(cause: WriteFailure): WriteFailure {
+  return {
+    ...cause,
+    kind: 'partial',
+    message: t(
+      'The event was copied to the other calendar, but could not be removed from this one, so it may now appear twice. The calendars have been reloaded; delete the extra copy.',
+    ),
+    reload: true,
+    closeForm: true,
+  }
+}
+
 /** Any error thrown by a write, as words and flags the UI can act on. */
 export function describeWriteError(
   error: unknown,
@@ -187,6 +202,7 @@ export function describeWriteError(
       error,
     )
   }
+  if (options.copied) return describeCopied(result)
   return options.partial ? describePartial(result) : result
 }
 

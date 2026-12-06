@@ -163,14 +163,28 @@ async function bookFor(
   return { failures, summary: report.booked ?? '', anyBooked: report.result.booked.length > 0 }
 }
 
-async function onEditSubmit(changes: EventChanges, resources: BookableResource[] = []) {
+async function onEditSubmit(
+  changes: EventChanges,
+  resources: BookableResource[] = [],
+  calendarId?: string,
+) {
   if (pending.value || !target.value || !event.value) return
   const mine = flowId
   const title = event.value.title
+  const destination = calendarId ? calendarById.value.get(calendarId) : undefined
+  if (calendarId && !destination?.href) {
+    error.value = t('This calendar is not available any more. Choose another one.')
+    return
+  }
   pending.value = true
   error.value = ''
   try {
-    const outcome = await edit({ target: target.value, scope: scope.value, changes })
+    const outcome = await edit({
+      target: target.value,
+      scope: scope.value,
+      changes,
+      ...(destination?.href ? { moveTo: destination.href } : {}),
+    })
     // False when the person closed the form while the request was running.
     const open = mine === flowId && step.value !== 'idle'
     if (!outcome.ok) {
@@ -182,10 +196,12 @@ async function onEditSubmit(changes: EventChanges, resources: BookableResource[]
       failureToast(t('The event could not be saved'), outcome.failure.message)
       return
     }
+    // A moved event is booked where it is now.
+    const where = outcome.movedTo ? { ...target.value, ...outcome.movedTo } : target.value
     const booking =
       resources.length > 0
         ? await bookFor(
-            { ...target.value, uid: event.value.uid, marked: hasMarks(event.value) },
+            { ...where, uid: event.value.uid, marked: hasMarks(event.value) },
             event.value,
             changes,
             resources,
@@ -216,9 +232,11 @@ async function onEditSubmit(changes: EventChanges, resources: BookableResource[]
       finish(false)
       emit('done')
     }
+    const moved =
+      outcome.movedTo && destination ? t('Moved to {calendar}', { calendar: destination.name }) : ''
     toast.add({
       title: tv(SUCCESS_TITLES.updated),
-      description: [title, booking?.summary].filter(Boolean).join('. '),
+      description: [title, moved, booking?.summary].filter(Boolean).join('. '),
       icon: 'i-lucide-check',
     })
   } finally {

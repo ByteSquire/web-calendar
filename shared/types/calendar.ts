@@ -156,7 +156,10 @@ export interface CalendarEvent {
   recurring?: boolean
   /** The names in the iCal `CATEGORIES`; `categoryIds` are resolved from them by the app. */
   categoryNames?: string[]
-  /** The iCal `ORGANIZER`: set for meetings, rarely for an event of one person. */
+  /**
+   * Who organizes the event: the one set in this app (`X-WEB-CALENDAR-ORGANIZER`), else the iCal
+   * `ORGANIZER` (set for meetings, rarely for an event of one person).
+   */
   organizer?: EventPerson
   /** The iCal `ATTENDEE`s, at most 200: what search finds people by (not shown yet). */
   attendees?: EventPerson[]

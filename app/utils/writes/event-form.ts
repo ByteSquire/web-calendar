@@ -58,9 +58,14 @@ export interface EventForm extends QuickAddForm {
   repeatUntil: string
   /** A whole number, while `repeatEnds` is `after`; a string because the input is one. */
   repeatCount: string
+  /** Who organizes the event, as typed; a new event starts with the person who adds it. */
+  organizer: string
 }
 
-export type EventFormField = keyof QuickAddErrors | 'repeatUntil' | 'repeatCount'
+export type EventFormField = keyof QuickAddErrors | 'repeatUntil' | 'repeatCount' | 'organizer'
+
+/** The longest organizer name the form takes (the reader keeps as much of a name). */
+export const MAX_ORGANIZER_LENGTH = 200
 export type EventFormErrors = Partial<Record<EventFormField, string>>
 
 const FREQUENCIES: Record<Exclude<RepeatKind, 'none'>, RecurrenceFrequency> = {
@@ -81,11 +86,15 @@ const FORM_EXTRAS = {
   repeatEnds: 'never',
   repeatUntil: '',
   repeatCount: '10',
+  organizer: '',
 } as const satisfies Omit<EventForm, keyof QuickAddForm>
 
-/** The form of a freshly opened "Add event": the base defaults, no description, no repeat. */
-export function initialEventForm(defaults: QuickAddDefaults): EventForm {
-  return { ...initialQuickAddForm(defaults), ...FORM_EXTRAS, categoryNames: [] }
+/**
+ * The form of a freshly opened "Add event": the base defaults, no description, no repeat, and the
+ * person who adds it as the organizer.
+ */
+export function initialEventForm(defaults: QuickAddDefaults, organizer = ''): EventForm {
+  return { ...initialQuickAddForm(defaults), ...FORM_EXTRAS, categoryNames: [], organizer }
 }
 
 /**
@@ -104,6 +113,7 @@ export function eventFormFromEvent(
     | 'description'
     | 'location'
     | 'categoryNames'
+    | 'organizer'
   >,
 ): EventForm {
   const common = {
@@ -115,6 +125,7 @@ export function eventFormFromEvent(
     description: event.description ?? '',
     location: event.location ?? '',
     categoryNames: [...(event.categoryNames ?? [])],
+    organizer: event.organizer?.name ?? event.organizer?.email ?? '',
   }
   if (event.allDay) {
     const start = parseDate(event.start.slice(0, 10))
@@ -151,6 +162,9 @@ export function validateEventForm(
   options: ValidateOptions = {},
 ): EventFormErrors {
   const errors: EventFormErrors = validateQuickAdd(form, calendarIds)
+  if (form.organizer.trim().length > MAX_ORGANIZER_LENGTH) {
+    errors.organizer = t('Enter at most {max} characters.', { max: MAX_ORGANIZER_LENGTH })
+  }
   // An event someone else made may have no length at all; leaving its time alone is fine.
   if (options.original && sameTimes(form, options.original)) {
     delete errors.start
@@ -209,12 +223,14 @@ export function toWriterNewEvent(form: EventForm): NewEventInput {
   const description = form.description.trim()
   const location = form.location.trim()
   const recurrence = recurrenceFromForm(form)
+  const organizer = form.organizer.trim()
   return {
     title: form.title.trim(),
     when: toWallClockRange(form),
     ...(description ? { description } : {}),
     ...(location ? { location } : {}),
     ...(recurrence ? { recurrence } : {}),
+    ...(organizer ? { organizer } : {}),
   }
 }
 
@@ -233,7 +249,7 @@ function sameNames(a: readonly string[], b: readonly string[]): boolean {
  * Only the fields that differ from the form as it was opened. Both sides are compared the way the
  * inputs show them (times to the minute, trimmed text, an empty description equal to none), so an
  * untouched field never turns into a change: a `when` rebuilt from a form that cut the seconds
- * would move the event. A cleared description or location is `null` (remove the line).
+ * would move the event. A cleared description, location or organizer is `null` (remove the line).
  */
 export function diffEventForm(original: EventForm, current: EventForm): EventChanges {
   const changes: EventChanges = {}
@@ -249,6 +265,9 @@ export function diffEventForm(original: EventForm, current: EventForm): EventCha
   if (!sameNames(current.categoryNames, original.categoryNames)) {
     changes.categoryNames = current.categoryNames.map((name) => name.trim()).filter(Boolean)
   }
+  const organizer = current.organizer.trim()
+  if (organizer !== original.organizer.trim())
+    changes.organizer = organizer === '' ? null : organizer
   if (!sameTimes(current, original)) changes.when = toWallClockRange(current)
   return changes
 }

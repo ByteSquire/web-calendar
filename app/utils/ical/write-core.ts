@@ -5,20 +5,24 @@ import {
   firstProp,
   insertPropAfter,
   makeProp,
+  paramText,
   parseDocument,
   props,
   rawValue,
   removeProps,
   replaceProps,
   splitTextList,
+  stripControl,
   subcomponents,
   unescapeText,
   withParams,
   withValue,
   type Comp,
+  type Prop,
 } from './write-lines'
 import { t } from '../i18n'
 import { generateVTimezone } from './vtimezone'
+import { withOrganizerLine, withoutOrganizerLine } from './organizer-line'
 import {
   EditError,
   type EventChanges,
@@ -220,18 +224,71 @@ function setCategories(comp: Comp, names: string[]): boolean {
   return true
 }
 
-/** Applies title, description, location, status and categories; true when a line changed. */
+/** The property of the organizer this app shows. */
+const ORGANIZER = 'X-WEB-CALENDAR-ORGANIZER'
+
+/**
+ * The organizer as the person typed it: `X-WEB-CALENDAR-ORGANIZER;CN=<name>:<name>`, in the shape
+ * of an ORGANIZER. Not the iCal ORGANIZER itself: other apps would treat the event as an invitation
+ * of that person, and could stop its other guests from editing it. Null for an empty name.
+ */
+export function organizerProp(name: string): Prop | null {
+  const text = stripControl(name).trim()
+  return text ? makeProp(ORGANIZER, [`CN=${paramText(text)}`], escapeText(text)) : null
+}
+
+/** The organizer name the component holds now (`X-WEB-CALENDAR-ORGANIZER`), or ''. */
+function organizerNameOf(comp: Comp): string {
+  const existing = firstProp(comp, ORGANIZER)
+  return existing ? unescapeText(rawValue(existing)).trim() : ''
+}
+
+/**
+ * The description with the organizer's line (organizer-line.ts), when the description or the
+ * organizer changes: the person's own text (the new one, or the old one without the old line)
+ * followed by the organizer that is now in effect.
+ */
+function setDescription(comp: Comp, changes: EventChanges): boolean {
+  const oldName = organizerNameOf(comp)
+  const current = firstProp(comp, 'DESCRIPTION')
+  const own =
+    changes.description !== undefined
+      ? (changes.description ?? '')
+      : withoutOrganizerLine(current ? unescapeText(rawValue(current)) : '', oldName)
+  const name =
+    changes.organizer !== undefined ? stripControl(changes.organizer ?? '').trim() : oldName
+  return setText(comp, 'DESCRIPTION', withOrganizerLine(own, name), ['X-ALT-DESC'])
+}
+
+function setOrganizer(comp: Comp, name: string | null): boolean {
+  const next = name === null ? null : organizerProp(name)
+  const existing = props(comp, ORGANIZER)
+  if (!next) {
+    if (existing.length === 0) return false
+    removeProps(comp, ORGANIZER)
+    return true
+  }
+  if (existing.length === 1 && rawValue(existing[0]!) === rawValue(next)) return false
+  replaceProps(comp, ORGANIZER, [next])
+  return true
+}
+
+/** Applies title, description, location, status, categories and organizer; true on a change. */
 export function applyScalars(comp: Comp, changes: EventChanges): boolean {
   let changed = false
   if (changes.title !== undefined) changed = setText(comp, 'SUMMARY', changes.title) || changed
-  if (changes.description !== undefined) {
-    changed = setText(comp, 'DESCRIPTION', changes.description, ['X-ALT-DESC']) || changed
+  // Before the organizer: the old line is found by the old name.
+  if (changes.description !== undefined || changes.organizer !== undefined) {
+    changed = setDescription(comp, changes) || changed
   }
   if (changes.location !== undefined)
     changed = setText(comp, 'LOCATION', changes.location) || changed
   if (changes.status !== undefined) changed = setStatus(comp, changes.status) || changed
   if (changes.categoryNames !== undefined) {
     changed = setCategories(comp, changes.categoryNames) || changed
+  }
+  if (changes.organizer !== undefined) {
+    changed = setOrganizer(comp, changes.organizer) || changed
   }
   return changed
 }

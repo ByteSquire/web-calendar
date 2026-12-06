@@ -134,6 +134,8 @@ export interface EventDetails {
   /** Null for unknown calendars and blocked events, except the busy times of a calendar. */
   calendar: { name: string; color: string } | null
   location: string | null
+  /** Who organizes the event: the name, else the e-mail address. */
+  organizer: string | null
   resource: { name: string; type: ResourceType; location: string | null } | null
   /** Name of the calendar that booked the resource, when known. */
   bookedBy: string | null
@@ -174,6 +176,7 @@ export function buildEventDetails(
       blocked: true,
       calendar: own?.freeBusyOnly ? { name: own.name, color: own.color } : null,
       location: null,
+      organizer: null,
       resource: null,
       bookedBy: null,
       description: null,
@@ -192,6 +195,7 @@ export function buildEventDetails(
     blocked: false,
     calendar: calendar ? { name: calendar.name, color: calendar.color } : null,
     location: event.location || null,
+    organizer: event.organizer?.name || event.organizer?.email || null,
     resource: resource
       ? { name: resource.name, type: resource.type, location: resource.location ?? null }
       : null,

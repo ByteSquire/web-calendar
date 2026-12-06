@@ -9,6 +9,7 @@ import {
   type Prop,
 } from './write-lines'
 import { t } from '../i18n'
+import { withOrganizerLine } from './organizer-line'
 import {
   EditError,
   type NewEventInput,
@@ -28,6 +29,7 @@ import {
 } from './write-zone'
 import {
   STATUS_TEXT,
+  organizerProp,
   checkContext,
   parseRange,
   checkChanges,
@@ -194,8 +196,15 @@ export function createEventResource(input: NewEventInput, ctx: WriteContext): Ne
   if (input.status) add(makeProp('STATUS', [], STATUS_TEXT[input.status]))
   const names = (input.categoryNames ?? []).map((n) => n.trim()).filter(Boolean)
   if (names.length) add(makeProp('CATEGORIES', [], names.map(escapeText).join(',')))
-  if (input.description) add(makeProp('DESCRIPTION', [], escapeText(input.description)))
+  // The organizer is also the last line of the description, for apps that do not know the property.
+  const description = withOrganizerLine(
+    input.description ?? '',
+    stripControl(input.organizer ?? ''),
+  )
+  if (description) add(makeProp('DESCRIPTION', [], escapeText(description)))
   if (input.location) add(makeProp('LOCATION', [], escapeText(input.location)))
+  const organizer = input.organizer ? organizerProp(input.organizer) : null
+  if (organizer) add(organizer)
   const creator = creatorProp(ctx)
   if (creator) add(creator)
 

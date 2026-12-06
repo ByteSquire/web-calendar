@@ -392,3 +392,56 @@ describe('createEventResource: refused input', () => {
     expect(contentLines(ics)).toContain('SUMMARY:abc\td')
   })
 })
+
+describe('the organizer', () => {
+  it('is written as the app property, read back before the iCal ORGANIZER, and edited', () => {
+    const { ics } = createEventResource(input({ organizer: 'Lee; Sam' }), BERLIN)
+    expect(contentLines(ics)).toContain('X-WEB-CALENDAR-ORGANIZER;CN="Lee; Sam":Lee\\; Sam')
+    expect(read(ics).events[0]?.organizer).toEqual({ name: 'Lee; Sam' })
+
+    const withIcal = ics.replace('SUMMARY:', 'ORGANIZER;CN=Other:mailto:o@example.org\r\nSUMMARY:')
+    expect(read(withIcal).events[0]?.organizer).toEqual({ name: 'Lee; Sam' })
+
+    const changed = editEventResource(withIcal, { kind: 'series' }, { organizer: 'Robin' }, BERLIN)
+    const lines = contentLines(changed.updated!)
+    expect(lines).toContain('X-WEB-CALENDAR-ORGANIZER;CN=Robin:Robin')
+    expect(lines).toContain('ORGANIZER;CN=Other:mailto:o@example.org')
+
+    const cleared = editEventResource(withIcal, { kind: 'series' }, { organizer: null }, BERLIN)
+    expect(read(cleared.updated!).events[0]?.organizer).toEqual({
+      name: 'Other',
+      email: 'o@example.org',
+    })
+  })
+})
+
+describe('the organizer line of the description', () => {
+  it('ends the description with the name, and is not part of the description read back', () => {
+    const { ics } = createEventResource(input({ description: 'Agenda', organizer: 'Sam' }), BERLIN)
+    expect(contentLines(ics)).toContain('DESCRIPTION:Agenda\\n\\n--Sam--')
+    expect(read(ics).events[0]?.description).toBe('Agenda')
+
+    const alone = createEventResource(input({ organizer: 'Sam' }), BERLIN).ics
+    expect(contentLines(alone)).toContain('DESCRIPTION:--Sam--')
+    expect(read(alone).events[0]).not.toHaveProperty('description', '--Sam--')
+  })
+
+  it('follows a changed organizer and a changed description', () => {
+    const { ics } = createEventResource(input({ description: 'Agenda', organizer: 'Sam' }), BERLIN)
+    const renamed = editEventResource(ics, { kind: 'series' }, { organizer: 'Robin' }, BERLIN)
+    expect(contentLines(renamed.updated!)).toContain('DESCRIPTION:Agenda\\n\\n--Robin--')
+
+    const rewritten = editEventResource(ics, { kind: 'series' }, { description: 'New' }, BERLIN)
+    expect(contentLines(rewritten.updated!)).toContain('DESCRIPTION:New\\n\\n--Sam--')
+
+    const cleared = editEventResource(ics, { kind: 'series' }, { organizer: null }, BERLIN)
+    expect(contentLines(cleared.updated!)).toContain('DESCRIPTION:Agenda')
+    expect(read(cleared.updated!).events[0]?.description).toBe('Agenda')
+  })
+
+  it('keeps a line another app changed as text of the description', () => {
+    const { ics } = createEventResource(input({ description: 'Agenda', organizer: 'Sam' }), BERLIN)
+    const edited = ics.replace('Agenda\\n\\n--Sam--', 'Agenda\\n\\n--Sam-- (moved)')
+    expect(read(edited).events[0]?.description).toBe('Agenda\n\n--Sam-- (moved)')
+  })
+})

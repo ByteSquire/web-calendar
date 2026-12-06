@@ -48,6 +48,7 @@ describe('initialEventForm', () => {
       repeatEnds: 'never',
       repeatUntil: '',
       repeatCount: '10',
+      organizer: '',
     })
   })
 
@@ -451,5 +452,50 @@ describe('diffEventForm', () => {
     expect(diffEventForm(allDay, { ...allDay, end: '2026-11-05' })).toEqual({
       when: { start: '2026-11-02', end: '2026-11-06', allDay: true },
     })
+  })
+})
+
+describe('the organizer', () => {
+  const event = {
+    title: 'Planning',
+    calendarId: 'dav:/a/',
+    allDay: false,
+    start: '2026-11-02T09:00:00',
+    end: '2026-11-02T10:00:00',
+    status: 'confirmed' as const,
+  }
+
+  it('starts with the person who adds the event, and is written as the app property', () => {
+    const fresh = initialEventForm(
+      { preset: null, anchor, calendars, visibleCalendarIds: [] },
+      'Alex Doe',
+    )
+    expect(fresh.organizer).toBe('Alex Doe')
+    const { ics } = createEventResource(toWriterNewEvent({ ...fresh, title: 'x' }), BERLIN)
+    const lines = contentLines(ics)
+    expect(lines).toContain('X-WEB-CALENDAR-ORGANIZER;CN=Alex Doe:Alex Doe')
+    expect(lines.some((line) => line.startsWith('ORGANIZER'))).toBe(false)
+  })
+
+  it('shows the name, else the address, of the event', () => {
+    expect(eventFormFromEvent({ ...event, organizer: { name: 'Sam' } }).organizer).toBe('Sam')
+    expect(eventFormFromEvent({ ...event, organizer: { email: 'a@b.org' } }).organizer).toBe(
+      'a@b.org',
+    )
+    expect(eventFormFromEvent(event).organizer).toBe('')
+  })
+
+  it('reports a changed or cleared organizer only', () => {
+    const opened = eventFormFromEvent({ ...event, organizer: { name: 'Sam' } })
+    expect(diffEventForm(opened, { ...opened, organizer: ' Sam ' })).toEqual({})
+    expect(diffEventForm(opened, { ...opened, organizer: 'Robin' })).toEqual({ organizer: 'Robin' })
+    expect(diffEventForm(opened, { ...opened, organizer: '' })).toEqual({ organizer: null })
+  })
+
+  it('refuses a name that is too long', () => {
+    expect(validateEventForm(form({ organizer: 'x'.repeat(201) }), calendarIds).organizer).toBe(
+      'Enter at most 200 characters.',
+    )
+    expect(validateEventForm(form({ organizer: 'x'.repeat(200) }), calendarIds)).toEqual({})
   })
 })

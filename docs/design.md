@@ -1619,6 +1619,20 @@ Built on the **GroupOffice** baseline (FR-21…FR-25), mobile-friendly (FR-20).
     owner; anybody who may write in a calendar can write the property, so it is a help for finding
     events, not a proof of who made them. The dialog replaced a field that made a text filter from
     a name, with no way to make the other kinds or to see what a filter did.
+  - _Organizer_: the event dialogs have an "Organizer" field under "Details", free text with the
+    people who signed in once as suggestions (a `<datalist>` of `/api/people`, names only); a new
+    event starts with the person who adds it. It is written as
+    `X-WEB-CALENDAR-ORGANIZER;CN=<name>:<name>`, not as the iCal ORGANIZER, for the reason above
+    (some clients would also stop the other guests from editing). The event sheet shows it as an
+    "Organizer" line; without it the iCal ORGANIZER of an event made elsewhere is shown and left
+    untouched, and clearing the field brings that one back. So that other apps show it too, the
+    name between two dashes on each side (`--Sam Lee--`: no label, the same in every language, and
+    plainly written by the app) is also the last line of the DESCRIPTION,
+    after an empty line (app/utils/ical/organizer-line.ts). The app finds that line by the name in
+    the property: it strips it when reading and writes it anew whenever the description or the
+    organizer changes. A line another app changed is no longer found and stays part of the text;
+    a change of either field drops X-ALT-DESC, as any description change does. No new control: one more field in the
+    existing "Details" region and one more row of the sheet.
   - _Order (FR-21)_: a person arranges the sections as they like. The order is **saved for the
     account** (`users.sidebar_order`, `/api/me` returns `sidebarOrder`, `PUT /api/me/sidebar-order`
     takes `{ order: string[] }`: known section ids, each at most once, the rest follow in their

@@ -97,6 +97,8 @@ export interface NewEventInput {
   description?: string
   location?: string
   categoryIds?: string[]
+  /** Who organizes the event, a name. */
+  organizer?: string
 }
 
 export interface EventCriteria {
@@ -384,6 +386,7 @@ export function createCalendarEvent(
     categoryIds: input.categoryIds ?? [],
     ...(input.description ? { description: input.description } : {}),
     ...(input.location ? { location: input.location } : {}),
+    ...(input.organizer ? { organizer: { name: input.organizer } } : {}),
     ...(creator ? { creator } : {}),
   }
 }

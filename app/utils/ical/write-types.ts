@@ -21,6 +21,8 @@ export interface EventChanges {
   status?: EventStatusValue
   categoryNames?: string[]
   when?: WallClockRange
+  /** The organizer this app shows (`X-WEB-CALENDAR-ORGANIZER`), a name; `null` removes it. */
+  organizer?: string | null
 }
 
 /**
@@ -71,6 +73,8 @@ export interface NewEventInput {
   status?: EventStatusValue
   categoryNames?: string[]
   recurrence?: NewEventRecurrence
+  /** The organizer this app shows (`X-WEB-CALENDAR-ORGANIZER`), a name. */
+  organizer?: string
 }
 
 /** A resource created from scratch: the iCal UID and the complete `.ics` text. */

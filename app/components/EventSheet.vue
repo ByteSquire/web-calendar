@@ -52,6 +52,10 @@
           {{ shown.location }}
         </EventDetailRow>
 
+        <EventDetailRow v-if="shown.organizer" icon="i-lucide-user-round" :label="t('Organizer')">
+          {{ shown.organizer }}
+        </EventDetailRow>
+
         <EventDetailRow
           v-if="shown.resource"
           :icon="resourceIconName(shown.resource.type)"

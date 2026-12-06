@@ -109,6 +109,7 @@ const {
   anchorDate,
   visibleRange,
   addEvent,
+  currentUser,
 } = useCalendarState()
 useBackDismiss(addEventOpen, closeAddEvent)
 const toast = useToast()
@@ -137,12 +138,15 @@ const noWritableCalendar = computed(
 )
 
 function createForm(): EventForm {
-  return initialEventForm({
-    preset: addEventPreset.value,
-    anchor: anchorDate.value,
-    calendars: choosableCalendars.value,
-    visibleCalendarIds: visibleCalendarIds.value,
-  })
+  return initialEventForm(
+    {
+      preset: addEventPreset.value,
+      anchor: anchorDate.value,
+      calendars: choosableCalendars.value,
+      visibleCalendarIds: visibleCalendarIds.value,
+    },
+    currentUser.value.name || currentUser.value.email || '',
+  )
 }
 
 const form = ref(createForm())
@@ -362,6 +366,7 @@ async function onSubmit() {
     ...toNewEventInput(form.value),
     description: form.value.description.trim(),
     location: form.value.location.trim(),
+    organizer: form.value.organizer.trim(),
   })
   const summary = bookChosenInDemo(form.value)
   closeAddEvent()

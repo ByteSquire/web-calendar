@@ -2,7 +2,7 @@
   The fields of the event dialogs, shared by "Add event" (create) and "Edit": title, calendar,
   then the start and end with "All day" in a region that folds away, then, on live data, for a
   new event the repeat rule, for an existing one the status and the categories, and a second
-  region that folds away with the location and the description. The parent owns the form (v-model) and the validation messages; the model and
+  region that folds away with the location, the organizer and the description. The parent owns the form (v-model) and the validation messages; the model and
   its rules are in app/utils/writes/event-form.ts.
 
   Without `extended` (the in-memory demo) there is no repeat rule, status or categories: the five
@@ -196,6 +196,21 @@
         />
       </UFormField>
 
+      <!-- Any name may be typed; the people who signed in once are offered as the person types. -->
+      <UFormField :label="t('Organizer')" name="organizer" :error="errors.organizer">
+        <UInput
+          :model-value="form.organizer"
+          :maxlength="MAX_ORGANIZER_LENGTH"
+          autocomplete="off"
+          :list="peopleListId"
+          class="w-full"
+          @update:model-value="patch({ organizer: text($event) })"
+        />
+        <datalist :id="peopleListId">
+          <option v-for="name in peopleNames" :key="name" :value="name" />
+        </datalist>
+      </UFormField>
+
       <UFormField :label="t('Description')" name="description">
         <UTextarea
           :model-value="form.description"
@@ -235,9 +250,11 @@
 import { Temporal } from 'temporal-polyfill'
 import { t, tv } from '~/utils/i18n'
 import type { EventStatus } from '../../shared/types/calendar'
+import type { GroupPerson } from '~/utils/groups/model'
 import { setQuickAddAllDay, setQuickAddStart } from '~/utils/quick-add'
 import { whenSummary } from '~/utils/writes/when-summary'
 import {
+  MAX_ORGANIZER_LENGTH,
   MAX_REPEAT_COUNT,
   REPEAT_ENDS_LABELS,
   REPEAT_KINDS,
@@ -282,10 +299,27 @@ const titleInput = useTemplateRef('titleInput')
 const whenOpen = ref(true)
 const detailsOpen = ref(form.value.location !== '' || form.value.description !== '')
 const detailsSummary = computed(() =>
-  [form.value.location, form.value.description.split('\n')[0]]
+  [form.value.location, form.value.organizer.trim(), form.value.description.split('\n')[0]]
     .filter((part) => part !== '')
     .join(' · '),
 )
+
+// The organizer's suggestions: on live data the people who signed in once (names only, as the
+// group pages list them). Without them the field still takes any name.
+const peopleListId = useId()
+const peopleNames = ref<string[]>([])
+if (props.extended) {
+  const api = useAuthFetch()
+  onMounted(async () => {
+    try {
+      const { people } = await api<{ people: GroupPerson[] }>('/api/people')
+      const names = people.map((person) => person.name || person.username || '').filter(Boolean)
+      peopleNames.value = [...new Set(names)].sort((a, b) => a.localeCompare(b))
+    } catch {
+      // Suggestions only: the field works without them.
+    }
+  })
+}
 
 const SELECT_UI = { base: 'min-h-11', item: 'min-h-11 items-center' }
 // A row is a 44 px target in full: the checkbox's pseudo-element spreads over the whole row.
@@ -373,6 +407,7 @@ defineExpose({
   /** Opens the region that holds an error, so the invalid field can be seen and focused. */
   revealErrors(shown: EventFormErrors): void {
     if (shown.start || shown.end) whenOpen.value = true
+    if (shown.organizer) detailsOpen.value = true
   },
   /** Puts the cursor into the title (where a dialog starts). */
   focusTitle(): boolean {

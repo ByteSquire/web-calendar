@@ -12,6 +12,7 @@
 //   never move.
 // - Only the occurrences that touch the requested range are built; a series that began years ago
 //   is not walked from its beginning (see read-recur.ts).
+import { withoutOrganizerLine } from './organizer-line'
 import ICAL from 'ical.js'
 import type { EventPerson, EventStatus } from '../../../shared/types/calendar'
 import {
@@ -330,11 +331,16 @@ function fieldsOf(vevent: ICAL.Component, reader: Reader, uid: string): Fields {
     status: statusOf(vevent),
     categoryNames: categoriesOf(vevent),
   }
+  // Without the organizer's line, which this app writes for other apps (organizer-line.ts).
+  const ownOrganizer = textOf(vevent, 'x-web-calendar-organizer')
   const description = textOf(vevent, 'description')
-  if (description !== undefined) fields.description = description
+  if (description !== undefined) {
+    fields.description = withoutOrganizerLine(description, ownOrganizer)
+  }
   const location = textOf(vevent, 'location')
   if (location !== undefined) fields.location = location
-  const organizer = personOf(vevent, 'organizer')
+  // The organizer set in this app wins over the iCal one, which it leaves alone.
+  const organizer = personOf(vevent, 'x-web-calendar-organizer') ?? personOf(vevent, 'organizer')
   if (organizer) fields.organizer = organizer
   const attendees = peopleOf(vevent, 'attendee')
   if (attendees.length > 0) fields.attendees = attendees

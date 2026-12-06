@@ -36,8 +36,8 @@ function categoryDots(colors: readonly string[] | undefined, hidden: boolean): H
 const join = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(' ')
 
 /**
- * An entry of the standard views. Its visible text is hidden from assistive technology; the label
- * after it names the entry. The year overview draws entries as dots and bars only (`dotsOnly`).
+ * An entry of the standard views: time, title and, at the top right, who organizes it. Its visible
+ * text is hidden from assistive technology; the label after it names the entry. The year overview draws entries as dots and bars only (`dotsOnly`).
  */
 export function calendarEntryContent(arg: EventDisplayInfo, dotsOnly: boolean): DomContent {
   const props = arg.event.extendedProps as Partial<EventExtendedProps>
@@ -56,6 +56,15 @@ export function calendarEntryContent(arg: EventDisplayInfo, dotsOnly: boolean): 
         { 'aria-hidden': 'true' },
       ),
     )
+    // Top right of the card, when it is wide enough (main.css); the label below names it too.
+    if (props.organizer) {
+      nodes.push(
+        element('span', 'app-evt-organizer', [props.organizer], {
+          'aria-hidden': 'true',
+          title: props.organizer,
+        }),
+      )
+    }
   }
   nodes.push(element('span', 'sr-only', [props.label ?? arg.event.title]))
   return { domNodes: nodes }

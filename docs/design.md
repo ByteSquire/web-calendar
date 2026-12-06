@@ -1633,6 +1633,12 @@ Built on the **GroupOffice** baseline (FR-21…FR-25), mobile-friendly (FR-20).
     organizer changes. A line another app changed is no longer found and stays part of the text;
     a change of either field drops X-ALT-DESC, as any description change does. No new control: one more field in the
     existing "Details" region and one more row of the sheet.
+    The card in the calendar names the organizer (name, else address) in its top right corner, in
+    the card's own colours, and at the end of a list row in muted text
+    (`app-evt-organizer`, app/utils/entry-content.ts). It shows only where the card is at least
+    10rem wide (a container query), so narrow week columns and month cells keep their title; the
+    card's label ("…, organized by Sam Lee") and the sheet always name it. Busy times name no one.
+    No control: the name is part of the existing card.
   - _Order (FR-21)_: a person arranges the sections as they like. The order is **saved for the
     account** (`users.sidebar_order`, `/api/me` returns `sidebarOrder`, `PUT /api/me/sidebar-order`
     takes `{ order: string[] }`: known section ids, each at most once, the rest follow in their

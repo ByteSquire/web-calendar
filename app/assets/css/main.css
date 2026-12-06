@@ -291,6 +291,48 @@
   vertical-align: -0.0625rem;
 }
 
+/* Who organizes an entry, at the card's top right (entry-content.ts). Cards in a week on a phone
+ * are a few letters wide: the name shows only on a card of at least 10rem, so it never pushes the
+ * time and title out. It sits on the entry's own fill and colour and is cut off with an ellipsis;
+ * the entry's label and its sheet always name the organizer. */
+.calendar-main .app-evt {
+  container-type: inline-size;
+}
+
+.app-evt-organizer {
+  display: none;
+}
+
+@container (min-width: 10rem) {
+  .app-evt-organizer {
+    display: block;
+    position: absolute;
+    top: 1px;
+    inset-inline-end: 2px;
+    max-width: 45%;
+    padding-inline: 0.25rem;
+    border-radius: 0.25rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    color: var(--fc-event-contrast-color);
+    background-color: var(--fc-event-color);
+  }
+
+  /* List rows are not positioned and have no coloured fill: the name ends the row in muted text. */
+  .calendar-view-list .app-evt-organizer {
+    position: static;
+    align-self: center;
+    margin-inline-start: auto;
+    max-width: 40%;
+    font-size: 0.75rem;
+    color: var(--ui-text-muted);
+    background-color: transparent;
+  }
+}
+
 /* No motion inside the calendar for people who ask for less. The split view and the list view's
    period select are not inside .calendar-main: they need the same rule
    (e2e/reduced-motion.spec.ts). */

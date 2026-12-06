@@ -47,8 +47,24 @@ describe('calendarEntryContent', () => {
     expect(title.textContent).toBe('Standup')
   })
 
+  it('names the organizer after the title, hidden from assistive technology, which has the label', () => {
+    const { domNodes } = calendarEntryContent(
+      entry({ kind: 'confirmed', label: 'Standup, organized by Sam', organizer: 'Sam' }),
+      false,
+    )
+    expect(html(domNodes)).toBe(
+      '<div class="time" aria-hidden="true">09:00–09:15</div>' +
+        '<div class="title app-evt-title" aria-hidden="true">Standup</div>' +
+        '<span class="app-evt-organizer" aria-hidden="true" title="Sam">Sam</span>' +
+        '<span class="sr-only">Standup, organized by Sam</span>',
+    )
+  })
+
   it('keeps only the label in the year overview, where an entry is a dot', () => {
-    const { domNodes } = calendarEntryContent(entry({ kind: 'confirmed', label: 'Standup' }), true)
+    const { domNodes } = calendarEntryContent(
+      entry({ kind: 'confirmed', label: 'Standup', organizer: 'Sam' }),
+      true,
+    )
     expect(html(domNodes)).toBe('<span class="sr-only">Standup</span>')
   })
 

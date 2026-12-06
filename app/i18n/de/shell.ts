@@ -310,6 +310,7 @@ export const shell: Readonly<Record<string, string>> = {
     '{name} wird als eine deiner Kategorien gespeichert, mit dieser Farbe.',
   'Category colours on events': 'Kategoriefarben an Terminen',
   'category {names} | categories {names}': 'Kategorie {names} | Kategorien {names}',
+  'organized by {name}': 'organisiert von {name}',
 
   // Turning a category into a status
   'Turn into a status…': 'In einen Status umwandeln…',

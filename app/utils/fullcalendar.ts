@@ -290,6 +290,8 @@ export interface EventExtendedProps {
   label: string
   /** The colours of the entry's categories, in their order; empty unless they are shown. */
   categoryColors: string[]
+  /** Who organizes the event (name, else address), shown at the card's top right; '' for none. */
+  organizer: string
 }
 
 /**
@@ -331,17 +333,25 @@ export function toFullCalendarEvent(
   const label = eventAssistiveLabel(event, calendar?.name, {
     nameBlocked: calendar?.freeBusyOnly === true,
   })
+  // A busy time tells nothing about the event, its organizer included.
+  const organizer =
+    kind === 'blocked' ? '' : (event.organizer?.name || event.organizer?.email || '').trim()
+  const labelParts = [label]
+  if (organizer) labelParts.push(t('organized by {name}', { name: organizer }))
+  if (categories.length > 0) {
+    labelParts.push(
+      tc('category {names} | categories {names}', categories.length, {
+        names: categories.map((category) => category.name).join(', '),
+      }),
+    )
+  }
   const extendedProps: EventExtendedProps = {
     eventId: event.id,
     calendarId: event.calendarId,
     kind,
-    label:
-      categories.length > 0
-        ? `${label}, ${tc('category {names} | categories {names}', categories.length, {
-            names: categories.map((category) => category.name).join(', '),
-          })}`
-        : label,
+    label: labelParts.join(', '),
     categoryColors: categories.map((category) => category.color),
+    organizer,
   }
   return {
     id: event.id,

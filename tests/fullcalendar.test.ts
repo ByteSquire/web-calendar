@@ -401,6 +401,30 @@ describe('event mapping', () => {
     )
   })
 
+  it('names the organizer on the card and in the label, by name or else address', () => {
+    const named = toFullCalendarEvent(
+      makeEvent({ organizer: { name: ' Sam Lee ', email: 'sam@example.org' } }),
+      context(),
+    )
+    expect(extendedProps(named).organizer).toBe('Sam Lee')
+    expect(extendedProps(named).label).toBe(
+      'Planning, Wed, 28 Oct 2026, 09:00 to 10:00, Calendar Team, organized by Sam Lee',
+    )
+    const address = toFullCalendarEvent(
+      makeEvent({ organizer: { email: 'sam@example.org' } }),
+      context(),
+    )
+    expect(extendedProps(address).organizer).toBe('sam@example.org')
+    expect(extendedProps(toFullCalendarEvent(makeEvent(), context())).organizer).toBe('')
+    // a busy time names no one
+    const blocked = toFullCalendarEvent(
+      makeEvent({ isBlocked: true, organizer: { name: 'Sam Lee' } }),
+      context(),
+    )
+    expect(extendedProps(blocked).organizer).toBe('')
+    expect(extendedProps(blocked).label).not.toContain('Sam')
+  })
+
   it('maps every mock event without changing the count or ids', () => {
     const mock = createMockData()
     for (const scheme of SCHEMES) {

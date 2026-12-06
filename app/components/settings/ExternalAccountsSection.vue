@@ -93,12 +93,10 @@
             <div class="min-w-0 flex-1">
               <p class="font-medium wrap-anywhere">{{ account.name }}</p>
               <p class="truncate text-sm text-toned" :title="account.url">
-                <span class="sr-only">{{ t('Address: ') }}</span
-                >{{ account.url }}
+                <span class="sr-only">{{ t('Address: ') }}</span>{{ account.url }}
               </p>
               <p class="text-sm text-toned wrap-anywhere">
-                <span class="sr-only">{{ t('Login: ') }}</span
-                >{{
+                <span class="sr-only">{{ t('Login: ') }}</span>{{
                   account.authMode === 'basic'
                     ? t('User name {name}', { name: account.username ?? '' })
                     : t('No login')

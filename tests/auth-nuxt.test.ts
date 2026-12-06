@@ -127,12 +127,16 @@ describe('the login with the real library', () => {
     })
     expect(url.searchParams.get('code_challenge')).toMatch(/^[\w-]{43}$/)
     expect(url.searchParams.get('state')).toBeTruthy()
-    // the login state waits in the session storage (only this tab) ...
-    expect(window.sessionStorage.length).toBe(1)
-    expect(window.sessionStorage.key(0)).toContain(url.searchParams.get('state'))
-    expect(window.sessionStorage.getItem(window.sessionStorage.key(0)!)).toContain(
-      '"returnTo":"/calendar?view=week"',
-    )
+    // the login state waits in the session storage (only this tab), as the one entry of the login
+    // (vue-router keeps its scroll positions there too) ...
+    const login = Object.keys(window.sessionStorage).filter((key) => key.startsWith('oidc.'))
+    expect(login).toHaveLength(1)
+    expect(login[0]).toContain(url.searchParams.get('state'))
+    expect(window.sessionStorage.getItem(login[0]!)).toContain('"returnTo":"/calendar?view=week"')
+    // ... no token is anywhere in it ...
+    for (const value of Object.values(window.sessionStorage)) {
+      expect(String(value)).not.toMatch(/access_token|id_token|refresh_token/)
+    }
     // ... and nothing of the login is in the local storage (the color mode is Nuxt UI's)
     expect(Object.keys(window.localStorage).filter((key) => key.startsWith('oidc.'))).toEqual([])
 

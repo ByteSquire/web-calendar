@@ -70,8 +70,7 @@
                 />
               </p>
               <p class="truncate text-sm text-toned" :title="subscription.url">
-                <span class="sr-only">{{ t('Address: ') }}</span
-                >{{ subscription.url }}
+                <span class="sr-only">{{ t('Address: ') }}</span>{{ subscription.url }}
               </p>
               <p class="sr-only">
                 {{ t('Colour: {colour}', { colour: colorName(subscription.color) }) }}

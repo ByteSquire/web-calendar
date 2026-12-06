@@ -94,8 +94,7 @@
                 class="flex flex-col gap-1 text-sm"
               >
                 <li v-for="(item, index) in shownProblems" :key="index" class="wrap-anywhere">
-                  <span class="font-medium">{{ item.title }}</span
-                  >: {{ item.message }}
+                  <span class="font-medium">{{ item.title }}</span>: {{ item.message }}
                 </li>
                 <li v-if="problems.length > shownProblems.length" class="text-toned">
                   {{ t('… and {count} more', { count: problems.length - shownProblems.length }) }}

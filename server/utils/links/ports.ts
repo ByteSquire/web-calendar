@@ -3,6 +3,7 @@
 import type { H3Event } from 'h3'
 import { getRequestIP } from 'h3'
 import { createAdminLimiter, type AdminLimiter } from '../api/admin-limit'
+import { configuredLimit, type LimitName } from '../configured-limits'
 import { clientGroupKey, lastForwardedHop } from '../auth/client-address'
 import { createLinkReader, type LinkReader } from './reader'
 
@@ -24,11 +25,11 @@ export function getLinkReader(): LinkReader {
  * passwords only (a right one takes nothing), and refuse every try once they are used up.
  */
 export interface LinkLimits {
-  /** Wrong passwords per client address: 10 at once, then one every 10 seconds. */
+  /** Wrong passwords per client address: 10 at once, then 6 a minute (NUXT_LIMITS_LINK_PASSWORD_TRIES_PER_ADDRESS_*). */
   attemptsPerAddress: AdminLimiter
-  /** Wrong passwords per link from anywhere: 30 at once, then one every 10 seconds. */
+  /** Wrong passwords per link from anywhere: 30 at once, then 6 a minute (NUXT_LIMITS_LINK_PASSWORD_TRIES_PER_LINK_*). */
   attemptsPerLink: AdminLimiter
-  /** Reads per client address: 120 at once, then 4 a second. */
+  /** Reads per client address: 120 at once, then 240 a minute (NUXT_LIMITS_LINK_READS_PER_ADDRESS_*). */
   readsPerAddress: AdminLimiter
 }
 
@@ -36,11 +37,21 @@ let limits: LinkLimits | undefined
 
 export function getLinkLimits(): LinkLimits {
   limits ??= {
-    attemptsPerAddress: createAdminLimiter({ burst: 10, refillPerSec: 0.1 }),
-    attemptsPerLink: createAdminLimiter({ burst: 30, refillPerSec: 0.1 }),
-    readsPerAddress: createAdminLimiter({ burst: 120, refillPerSec: 4 }),
+    attemptsPerAddress: bucket(
+      'linkPasswordTriesPerAddressBurst',
+      'linkPasswordTriesPerAddressPerMinute',
+    ),
+    attemptsPerLink: bucket('linkPasswordTriesPerLinkBurst', 'linkPasswordTriesPerLinkPerMinute'),
+    readsPerAddress: bucket('linkReadsPerAddressBurst', 'linkReadsPerAddressPerMinute'),
   }
   return limits
+}
+
+function bucket(burst: LimitName, perMinute: LimitName): AdminLimiter {
+  return createAdminLimiter({
+    burst: configuredLimit(burst),
+    refillPerSec: configuredLimit(perMinute) / 60,
+  })
 }
 
 export function resetLinkLimits(next?: LinkLimits): void {

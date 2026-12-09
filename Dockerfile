@@ -25,6 +25,7 @@ ENV NODE_ENV=production
 # The Nitro output is self-contained; dev dependencies never reach the runtime image.
 COPY --from=build /app/.output ./.output
 COPY --from=build /app/server/validate-config.mjs ./server/validate-config.mjs
+COPY --from=build /app/server/limits.mjs ./server/limits.mjs
 
 # Persist the SQLite database on a mounted volume. /groups holds Radicale's group file: a new named
 # volume mounted there takes over this ownership, so the unprivileged app can write it.

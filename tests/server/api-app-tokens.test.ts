@@ -1,7 +1,7 @@
 // @vitest-environment node
 import type { Database } from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createAppToken, MAX_APP_TOKENS_PER_USER, verifyAppToken } from '../../server/db/app-tokens'
+import { createAppToken, verifyAppToken } from '../../server/db/app-tokens'
 import {
   createToken,
   listTokens,
@@ -11,6 +11,7 @@ import {
   revokeToken,
 } from '../../server/utils/api/app-tokens'
 import { apiError, createUsers, openTestDb } from './api-fixtures'
+import { configuredLimit } from '../../server/utils/configured-limits'
 
 const KEY = 'test-hash-key'
 const NOW = new Date('2026-10-30T10:00:00.000Z')
@@ -97,7 +98,7 @@ describe('createToken', () => {
   })
 
   it('answers 409 limit_reached for the 11th token', () => {
-    for (let i = 0; i < MAX_APP_TOKENS_PER_USER; i += 1) {
+    for (let i = 0; i < configuredLimit('appTokensPerUser'); i += 1) {
       createToken(db, KEY, alice, { label: `t${i}` }, NOW)
     }
     expect(() => createToken(db, KEY, alice, { label: 'one too many' }, NOW)).toThrow(
@@ -189,7 +190,7 @@ describe('revokeToken', () => {
   })
 
   it('frees a slot', () => {
-    const tokens = Array.from({ length: MAX_APP_TOKENS_PER_USER }, (_, i) =>
+    const tokens = Array.from({ length: configuredLimit('appTokensPerUser') }, (_, i) =>
       createToken(db, KEY, alice, { label: `t${i}` }, NOW),
     )
     revokeToken(db, alice, String(tokens[0]!.id))
@@ -215,7 +216,7 @@ describe('revokeAllTokens', () => {
   })
 
   it('frees every slot, so a full user can create tokens again', () => {
-    Array.from({ length: MAX_APP_TOKENS_PER_USER }, (_, i) =>
+    Array.from({ length: configuredLimit('appTokensPerUser') }, (_, i) =>
       createToken(db, KEY, alice, { label: `t${i}` }, NOW),
     )
     revokeAllTokens(db, alice)

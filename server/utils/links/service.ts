@@ -25,14 +25,13 @@ import type { CalendarRow } from '../../db/types'
 import { ApiError, conflict, toBadRequest, upstreamFailed } from '../api/errors'
 import { FieldErrors, finish, readObject, readText, type Parsed } from '../api/validation'
 import { signinCutoff } from '../auth/window'
+import { configuredLimit } from '../configured-limits'
 import { PathRejection, resolvePublicPath } from '../gateway/paths'
 import { passwordProblem, verifyPassword } from './password'
 import type { LinkReader } from './reader'
 import { openLinkSecret, sealLinkSecret } from './secret'
 import { createLinkSession, readLinkSession, type LinkSession } from './session'
 
-export const MAX_LINKS_PER_USER = 50
-export const MAX_LINKS_PER_CALENDAR = 50
 export const MAX_LABEL_LENGTH = 100
 const MAX_HREF_LENGTH = 600
 /** The longest span one read may ask for: a year view with the days around it. */
@@ -212,8 +211,9 @@ export async function createCalendarLink(
 ): Promise<{ link: CalendarLinkWithMaker; slug: string }> {
   const path = ownCalendarPath(input.calendarHref, ctx.sub)
   if (!path) throw fieldError('calendarHref', 'must be one of your calendars')
-  if (countCalendarLinks(ctx.db, ctx.userId) >= MAX_LINKS_PER_USER) {
-    throw conflict('limit_reached', `You can have at most ${MAX_LINKS_PER_USER} calendar links`)
+  const max = configuredLimit('linksPerUser')
+  if (countCalendarLinks(ctx.db, ctx.userId) >= max) {
+    throw conflict('limit_reached', `You can have at most ${max} calendar links`, { max })
   }
   const probe = await ctx.reader.probe(ctx.sub, path)
   if (probe.kind === 'error') throw upstreamFailed(UPSTREAM)
@@ -243,11 +243,9 @@ export async function createCalendarLink(
 }
 
 function checkCalendarLimit(db: Database, calendarId: number): void {
-  if (countCalendarLinksOfCalendar(db, calendarId) >= MAX_LINKS_PER_CALENDAR) {
-    throw conflict(
-      'calendar_limit_reached',
-      `A calendar has at most ${MAX_LINKS_PER_CALENDAR} links`,
-    )
+  const max = configuredLimit('linksPerCalendar')
+  if (countCalendarLinksOfCalendar(db, calendarId) >= max) {
+    throw conflict('calendar_limit_reached', `A calendar has at most ${max} links`, { max })
   }
 }
 
@@ -396,8 +394,6 @@ export function parseRange(
   return { ok: true, start, end }
 }
 
-/** Reads of the links of one principal that may run at once; they bypass the gateway's own cap. */
-export const MAX_READS_PER_MAKER = 2
 const readsRunning = new Map<string, number>()
 
 export class ReadsBusyError extends Error {
@@ -414,8 +410,8 @@ export type LinkRead =
  * What the link shows in the range, read as its principal. `read`: the calendar objects as Radicale
  * returns them, as a read share gets them. `free_busy`: Radicale's busy times, and no other request
  * is made, so not even a principal that could read more gets the events. A session of another
- * link, an expired one or one of a removed link is refused; at most MAX_READS_PER_MAKER reads of
- * one principal's links run at once.
+ * link, an expired one or one of a removed link is refused; at most NUXT_LIMITS_LINK_READS_PER_MAKER
+ * (2) reads of one principal's links run at once: they bypass the gateway's own cap.
  */
 export async function readCalendarLink(
   ctx: PublicContext & { reader: LinkReader },
@@ -428,7 +424,7 @@ export async function readCalendarLink(
   if (linkId === null || linkId !== link.id) throw new SessionError()
   const principal = readerOf(link)
   const running = readsRunning.get(principal) ?? 0
-  if (running >= MAX_READS_PER_MAKER) throw new ReadsBusyError()
+  if (running >= configuredLimit('linkReadsPerMaker')) throw new ReadsBusyError()
   readsRunning.set(principal, running + 1)
   try {
     if (link.level === 'free_busy') {

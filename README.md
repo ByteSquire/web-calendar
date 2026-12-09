@@ -334,6 +334,54 @@ in `nuxt.config.ts`; an empty value in `.env` falls back to them.
 | `NUXT_DB_PATH`                          | fixed         | `/data/web-calendar.db`              | SQLite file; set by the compose file                                                                                                                                                      |
 | `TZ`                                    | no            | `Europe/Berlin`                      | Organization time zone, an IANA name (floating times, fallback and label); users see their browser's zone unless they chose another in Settings. Anything else stops the container        |
 
+#### Limits
+
+Each `NUXT_LIMITS_*` variable is a whole number within its range; the server refuses to start with
+any other value, so no setting can switch a limit off. Unset, the default applies. One value holds
+for every person (and, for bookings, every resource). The counters of the rate limits are in memory
+and per process.
+
+Raising the link password limits makes guessing a link's password faster: keep them low unless
+links without a password are the norm. Lengths of names and addresses, request and header sizes,
+the login throttle and the spans the browser itself asks for stay fixed.
+
+| Variable                                                 | Default | Range    | Meaning                                                                                           |
+| -------------------------------------------------------- | ------- | -------- | ------------------------------------------------------------------------------------------------- |
+| `NUXT_LIMITS_BOOKING_MAX_HOURS`                          | `24`    | 1–8760   | Bookings of resources: Longest booking, in hours                                                  |
+| `NUXT_LIMITS_BOOKINGS_PER_DAY`                           | `10`    | 1–1000   | Bookings of resources: Pending and approved bookings one person may have starting on one UTC day  |
+| `NUXT_LIMITS_BOOKING_LOOKAHEAD_DAYS`                     | `365`   | 1–3650   | Bookings of resources: How many days ahead a booking may start                                    |
+| `NUXT_LIMITS_OPEN_BOOKINGS_PER_USER`                     | `50`    | 1–10000  | Bookings of resources: Pending and approved bookings one person may have in total                 |
+| `NUXT_LIMITS_BOOKING_RATE_BURST`                         | `10`    | 1–1000   | Bookings of resources: Bookings one person may request at once…                                   |
+| `NUXT_LIMITS_BOOKING_RATE_PER_MINUTE`                    | `30`    | 1–6000   | …and per minute after that                                                                        |
+| `NUXT_LIMITS_ADMIN_RATE_BURST`                           | `20`    | 1–1000   | Admin and group-manager routes: Requests one person may make at once…                             |
+| `NUXT_LIMITS_ADMIN_RATE_PER_MINUTE`                      | `60`    | 1–6000   | …and per minute after that                                                                        |
+| `NUXT_LIMITS_LINKS_PER_USER`                             | `50`    | 1–1000   | Calendar links: Links one person may have                                                         |
+| `NUXT_LIMITS_LINKS_PER_CALENDAR`                         | `50`    | 1–1000   | Calendar links: Links one calendar may have, whoever made them                                    |
+| `NUXT_LIMITS_LINK_READS_PER_MAKER`                       | `2`     | 1–32     | Calendar links: Reads of one person's links that may run at once                                  |
+| `NUXT_LIMITS_LINK_PASSWORD_TRIES_PER_ADDRESS_BURST`      | `10`    | 1–100    | Calendar links: Wrong link passwords from one address at once…                                    |
+| `NUXT_LIMITS_LINK_PASSWORD_TRIES_PER_ADDRESS_PER_MINUTE` | `6`     | 1–60     | …and per minute after that                                                                        |
+| `NUXT_LIMITS_LINK_PASSWORD_TRIES_PER_LINK_BURST`         | `30`    | 1–300    | Calendar links: Wrong passwords for one link from anywhere at once…                               |
+| `NUXT_LIMITS_LINK_PASSWORD_TRIES_PER_LINK_PER_MINUTE`    | `6`     | 1–60     | …and per minute after that                                                                        |
+| `NUXT_LIMITS_LINK_READS_PER_ADDRESS_BURST`               | `120`   | 1–10000  | Calendar links: Reads of link pages from one address at once…                                     |
+| `NUXT_LIMITS_LINK_READS_PER_ADDRESS_PER_MINUTE`          | `240`   | 1–60000  | …and per minute after that                                                                        |
+| `NUXT_LIMITS_CATEGORIES_PER_USER`                        | `200`   | 1–10000  | What a person or the organization may keep: Categories per person                                 |
+| `NUXT_LIMITS_APP_TOKENS_PER_USER`                        | `10`    | 1–100    | What a person or the organization may keep: App tokens per person                                 |
+| `NUXT_LIMITS_FILTERS_PER_USER`                           | `100`   | 1–10000  | What a person or the organization may keep: Filters per person                                    |
+| `NUXT_LIMITS_CALENDAR_PREFS_PER_USER`                    | `500`   | 1–10000  | What a person or the organization may keep: Calendar preferences (colour, name, order) per person |
+| `NUXT_LIMITS_VIEWS_PER_USER`                             | `100`   | 1–10000  | What a person or the organization may keep: Views per person                                      |
+| `NUXT_LIMITS_SHARED_VIEWS`                               | `100`   | 1–10000  | What a person or the organization may keep: Shared views made by admins                           |
+| `NUXT_LIMITS_CALENDARS_PER_VIEW`                         | `200`   | 1–1000   | What a person or the organization may keep: Calendars in one view                                 |
+| `NUXT_LIMITS_SUBSCRIPTIONS_PER_USER`                     | `50`    | 1–1000   | What a person or the organization may keep: iCal subscriptions per person                         |
+| `NUXT_LIMITS_RULES_PER_CALENDAR`                         | `200`   | 1–1000   | What a person or the organization may keep: Access rules of one calendar                          |
+| `NUXT_LIMITS_ORGANIZATION_CALENDARS`                     | `200`   | 1–10000  | What a person or the organization may keep: Organization calendars                                |
+| `NUXT_LIMITS_GROUPS`                                     | `200`   | 1–10000  | Groups: app and imported groups together                                                          |
+| `NUXT_LIMITS_MEMBERS_PER_GROUP`                          | `500`   | 1–5000   | Groups: people in one app group                                                                   |
+| `NUXT_LIMITS_CALENDARS_PER_GROUP`                        | `50`    | 1–1000   | Groups: calendars of one group                                                                    |
+| `NUXT_LIMITS_SHARES_PER_GROUP_CALENDAR`                  | `100`   | 1–1000   | Groups: shares of one group calendar                                                              |
+| `NUXT_LIMITS_ICAL_CACHE_ENTRIES`                         | `200`   | 1–100000 | iCal proxy cache: Subscription files kept in memory                                               |
+| `NUXT_LIMITS_ICAL_CACHE_MB`                              | `64`    | 1–4096   | iCal proxy cache: Memory those files may take, in MiB                                             |
+| `NUXT_LIMITS_ICAL_FETCHES_PER_USER`                      | `4`     | 1–64     | iCal proxy cache: Fetches one person may have running at once                                     |
+
 Production builds must run on the Docker host — the Dev Container does not
 include a Docker CLI.
 

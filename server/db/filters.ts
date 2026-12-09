@@ -4,8 +4,8 @@
 import type { Database } from 'better-sqlite3'
 import { conflict } from '../utils/api/errors'
 import type { FilterKind, FilterMode, FilterRow } from './types'
+import { configuredLimit } from '../utils/configured-limits'
 
-export const MAX_FILTERS_PER_USER = 100
 export const FILTER_KINDS: readonly FilterKind[] = [
   'text',
   'category',
@@ -41,7 +41,7 @@ export function listFilters(db: Database, userId: number): FilterEntry[] {
     .map(toFilter)
 }
 
-/** Throws a 409 `limit_reached` when the user has `MAX_FILTERS_PER_USER` filters already. */
+/** Throws a 409 `limit_reached` when the user has as many filters as NUXT_LIMITS_FILTERS_PER_USER allows already. */
 export function createFilter(db: Database, userId: number, input: FilterInput): FilterEntry {
   const create = db.transaction(() => {
     const { count } = db
@@ -49,10 +49,10 @@ export function createFilter(db: Database, userId: number, input: FilterInput): 
         'SELECT COUNT(*) AS count FROM filters WHERE owner_id = ?',
       )
       .get(userId)!
-    if (count >= MAX_FILTERS_PER_USER) {
+    if (count >= configuredLimit('filtersPerUser')) {
       throw conflict(
         'limit_reached',
-        `At most ${MAX_FILTERS_PER_USER} filters are allowed per user`,
+        `At most ${configuredLimit('filtersPerUser')} filters are allowed per user`,
       )
     }
     return db

@@ -1,17 +1,16 @@
 // @vitest-environment node
 import type { Database } from 'better-sqlite3'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createView,
   deleteView,
   listViews,
-  MAX_CALENDARS_PER_VIEW,
-  MAX_VIEWS_PER_USER,
   updateView,
   type ViewInput,
 } from '../../server/db/views'
 import { MAX_VIEW_NAME_LENGTH, parseViewInput } from '../../server/utils/api/views'
 import { apiError, createUsers, openTestDb } from './api-fixtures'
+import { configuredLimit, resetConfiguredLimits } from '../../server/utils/configured-limits'
 
 let db: Database
 let alice: number
@@ -24,6 +23,8 @@ beforeEach(() => {
 
 afterEach(() => {
   db.close()
+  vi.unstubAllEnvs()
+  resetConfiguredLimits()
 })
 
 const WORK = 'dav:/caldav/sub-alice/work/'
@@ -150,18 +151,22 @@ describe('parseViewInput', () => {
   it('takes exactly the maximum number of calendars and no more', () => {
     const refs = (count: number) =>
       Array.from({ length: count }, (_, i) => ({ ref: `ics:${i + 1}`, color: null }))
-    expect(parsed({ name: 'A', calendars: refs(MAX_CALENDARS_PER_VIEW) })).toMatchObject({
+    expect(
+      parsed({ name: 'A', calendars: refs(configuredLimit('calendarsPerView')) }),
+    ).toMatchObject({
       name: 'A',
     })
-    expect(parsed({ name: 'A', calendars: refs(MAX_CALENDARS_PER_VIEW + 1) })).toEqual([
-      'calendars',
-    ])
+    expect(parsed({ name: 'A', calendars: refs(configuredLimit('calendarsPerView') + 1) })).toEqual(
+      ['calendars'],
+    )
     // A silly list is refused at once instead of being checked entry by entry.
     expect(parsed({ name: 'A', calendars: refs(100_000) })).toEqual(['calendars'])
   })
 
   it('does not report more than a handful of problems for a list of bad entries', () => {
-    const calendars = Array.from({ length: MAX_CALENDARS_PER_VIEW }, () => ({ ref: 'bad' }))
+    const calendars = Array.from({ length: configuredLimit('calendarsPerView') }, () => ({
+      ref: 'bad',
+    }))
     const result = parseViewInput({ name: 'A', calendars })
     expect(result.ok).toBe(false)
     expect(result.ok ? 0 : result.fields.length).toBe(20)
@@ -277,19 +282,27 @@ describe('views in the database', () => {
     })
 
     it('do not count against the limit of the owner', () => {
-      for (let i = 0; i < MAX_VIEWS_PER_USER; i += 1) insertAdminView(`a${i}`, alice)
+      for (let i = 0; i < configuredLimit('viewsPerUser'); i += 1) insertAdminView(`a${i}`, alice)
       expect(() => createView(db, alice, input())).not.toThrow()
     })
   })
 
   it('allows 100 views per user and answers 409 for the 101st', () => {
-    for (let i = 0; i < MAX_VIEWS_PER_USER; i += 1) createView(db, alice, input({ name: `v${i}` }))
+    for (let i = 0; i < configuredLimit('viewsPerUser'); i += 1)
+      createView(db, alice, input({ name: `v${i}` }))
     expect(() => createView(db, alice, input())).toThrow(apiError(409, 'limit_reached'))
-    expect(listViews(db, alice)).toHaveLength(MAX_VIEWS_PER_USER)
+    expect(listViews(db, alice)).toHaveLength(configuredLimit('viewsPerUser'))
     // the limit is per user, and a deleted view makes room
     expect(() => createView(db, bob, input())).not.toThrow()
     deleteView(db, alice, listViews(db, alice)[0]!.id)
     expect(() => createView(db, alice, input())).not.toThrow()
+  })
+
+  it('takes the limit from NUXT_LIMITS_VIEWS_PER_USER', () => {
+    vi.stubEnv('NUXT_LIMITS_VIEWS_PER_USER', '3')
+    resetConfiguredLimits()
+    for (let i = 0; i < 3; i += 1) createView(db, alice, input({ name: `v${i}` }))
+    expect(() => createView(db, alice, input())).toThrow(apiError(409, 'limit_reached'))
   })
 
   it('does not reuse the id of a deleted view', () => {

@@ -1,13 +1,10 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  createIcalProxy,
-  MAX_FETCHES_PER_USER,
-  type IcalProxyDeps,
-} from '../../server/utils/ical-proxy/cache'
+import { createIcalProxy, type IcalProxyDeps } from '../../server/utils/ical-proxy/cache'
 import { IcalFetchError } from '../../server/utils/ical-proxy/errors'
 import type { FetchOptions, FetchResult } from '../../server/utils/ical-proxy/fetcher'
 import { createAddressPolicy } from '../../server/utils/ical-proxy/ssrf'
+import { configuredLimit } from '../../server/utils/configured-limits'
 
 // The cache, the shared fetches and the per-user limit with a scripted fetcher and a clock the
 // test moves by hand. The real fetcher through the cache is in ical-fetcher.test.ts.
@@ -298,7 +295,7 @@ describe('the limit per user', () => {
   const urls = Array.from({ length: 7 }, (_, n) => `https://a.example/${n}.ics`)
 
   it('runs at most four fetches of one user at a time and starts the rest as slots free up', async () => {
-    expect(MAX_FETCHES_PER_USER).toBe(4)
+    expect(configuredLimit('icalFetchesPerUser')).toBe(4)
     const { fetch, gates, started } = gated()
     const { proxy } = makeProxy(fetch)
     const requests = urls.map((url) => proxy.get(url, alice))

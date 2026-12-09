@@ -4,6 +4,7 @@
 // validateEnv(), which tests/validate-config.test.ts covers.
 import { isIP } from 'node:net'
 import { pathToFileURL } from 'node:url'
+import { LIMITS, parseLimit } from './limits.mjs'
 
 // Same default as runtimeConfig.oidc.clientId in nuxt.config.ts.
 const DEFAULT_CLIENT_ID = 'web-calendar'
@@ -564,6 +565,14 @@ export function validateEnv(env) {
     )
   }
   checkBoolean('NUXT_RESOURCES_MANAGER_CANCEL')
+  // The tunable limits (server/limits.mjs): unset keeps the default, anything else must fit.
+  for (const spec of Object.values(LIMITS)) {
+    if (parseLimit(spec, env[spec.env]) === null) {
+      errors.push(
+        `${spec.env} must be a whole number from ${spec.min} to ${spec.max}, not ${show(env[spec.env] ?? '')}`,
+      )
+    }
+  }
   for (const owner of get('NUXT_SHARING_SHARED_OWNERS')
     .split(',')
     .map((entry) => entry.trim())

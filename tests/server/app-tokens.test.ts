@@ -7,13 +7,13 @@ import {
   AppTokenError,
   createAppToken,
   listAppTokens,
-  MAX_APP_TOKENS_PER_USER,
   revokeAppToken,
   verifyAppToken,
 } from '../../server/db/app-tokens'
 import { openDatabase } from '../../server/db/connection'
 import { loadMigrationsFromDir, runMigrations } from '../../server/db/migrate'
 import { upsertUser } from '../../server/db/users'
+import { configuredLimit } from '../../server/utils/configured-limits'
 
 const migrationsDir = fileURLToPath(new URL('../../server/db/migrations', import.meta.url))
 const KEY = 'test-hash-key'
@@ -86,7 +86,7 @@ describe('limit', () => {
   }
 
   it('allows 10 unexpired tokens and throws a typed error for the 11th', () => {
-    fill(alice, MAX_APP_TOKENS_PER_USER)
+    fill(alice, configuredLimit('appTokensPerUser'))
     const attempt = () => createAppToken(db, KEY, alice, 'one too many', NOW)
     expect(attempt).toThrow(AppTokenError)
     expect(attempt).toThrow(expect.objectContaining({ code: 'limit_reached' }))
@@ -94,18 +94,18 @@ describe('limit', () => {
   })
 
   it('counts per user', () => {
-    fill(alice, MAX_APP_TOKENS_PER_USER)
+    fill(alice, configuredLimit('appTokensPerUser'))
     expect(() => createAppToken(db, KEY, bob, 'mine', NOW)).not.toThrow()
   })
 
   it('frees a slot when a token is revoked', () => {
-    const tokens = fill(alice, MAX_APP_TOKENS_PER_USER)
+    const tokens = fill(alice, configuredLimit('appTokensPerUser'))
     revokeAppToken(db, alice, tokens[0]!.id)
     expect(() => createAppToken(db, KEY, alice, 'again', NOW)).not.toThrow()
   })
 
   it('does not count expired tokens', () => {
-    fill(alice, MAX_APP_TOKENS_PER_USER, new Date('2025-01-01T00:00:00.000Z'))
+    fill(alice, configuredLimit('appTokensPerUser'), new Date('2025-01-01T00:00:00.000Z'))
     expect(() => createAppToken(db, KEY, alice, 'fresh', NOW)).not.toThrow()
     expect(listAppTokens(db, alice)).toHaveLength(11)
   })

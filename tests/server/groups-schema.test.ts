@@ -27,7 +27,7 @@ import {
 import { signinCutoff } from '../../server/utils/auth/window'
 import { reservedGroupNames } from '../../server/utils/groups/claim'
 import { importCandidate, listCandidates } from '../../server/utils/groups/oidc'
-import { MAX_GROUPS } from '../../server/utils/groups/rules'
+import { configuredLimit } from '../../server/utils/configured-limits'
 import { apiError, openTestDb } from './api-fixtures'
 
 const migrationsDir = fileURLToPath(new URL('../../server/db/migrations', import.meta.url))
@@ -233,7 +233,7 @@ describe('group rules', () => {
 
   it('stops at the group limit', () => {
     const insert = db.prepare(`INSERT INTO groups (name, source) VALUES (?, 'app')`)
-    for (let i = 0; i < MAX_GROUPS; i += 1) insert.run(`g${i}`)
+    for (let i = 0; i < configuredLimit('groups'); i += 1) insert.run(`g${i}`)
     expect(() => createCustomGroup(db, 'one_more', ADMIN_GROUP)).toThrow(/at most 200/)
   })
 

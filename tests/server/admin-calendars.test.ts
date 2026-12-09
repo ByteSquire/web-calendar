@@ -11,12 +11,12 @@ import calendarPatch from '../../server/api/admin/access/calendars/[id].patch'
 import calendarDelete from '../../server/api/admin/access/calendars/[id].delete'
 import meCalendarDelete from '../../server/api/me/calendars.delete'
 import { upsertUser } from '../../server/db/users'
-import { MAX_ORGANIZATION_CALENDARS } from '../../server/utils/calendars/organization'
 import { setDb } from '../../server/utils/db'
 import { setGroupsPorts, type GroupsPorts } from '../../server/utils/groups/ports'
 import type { RadicaleClient } from '../../server/utils/sharing/radicale-client'
 import { getUserinfoClient } from '../../server/utils/api/userinfo-service'
 import { openTestDb, seedUserinfoEndpoint } from './api-fixtures'
+import { configuredLimit } from '../../server/utils/configured-limits'
 
 // Who is who: the bearer name maps to a fixed sub (a UUID).
 const SUBS = {
@@ -300,7 +300,7 @@ describe('POST /api/admin/access/calendars', () => {
        VALUES ('Cal', 'shared', NULL, ?, NULL)`,
     )
     db.transaction(() => {
-      for (let index = 0; index < MAX_ORGANIZATION_CALENDARS; index += 1) {
+      for (let index = 0; index < configuredLimit('organizationCalendars'); index += 1) {
         insert.run(`/_organization/seed-${index}/`)
       }
     })()
@@ -308,7 +308,7 @@ describe('POST /api/admin/access/calendars', () => {
     expect(res.status).toBe(409)
     expect(await res.json()).toMatchObject({ data: { code: 'limit_reached' } })
     expect(radicale.makeCalendar).not.toHaveBeenCalled()
-    expect(count('calendars')).toBe(MAX_ORGANIZATION_CALENDARS)
+    expect(count('calendars')).toBe(configuredLimit('organizationCalendars'))
   })
 
   it('deletes the new collection again when the row cannot be saved', async () => {

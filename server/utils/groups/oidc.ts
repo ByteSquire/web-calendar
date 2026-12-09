@@ -15,7 +15,7 @@ import {
 import type { GroupRow, OidcGroupCandidateRow } from '../../db/types'
 import { conflict, notFound } from '../api/errors'
 import { isAdminGroupKey, isIgnored, reservedGroupNames } from './claim'
-import { MAX_GROUPS } from './rules'
+import { configuredLimit } from '../configured-limits'
 
 /** The most candidates one list holds; a provider with more shows the first and says so. */
 export const MAX_CANDIDATES = 1000
@@ -138,8 +138,8 @@ export function importCandidate(
   if (groupNameTaken(db, candidate.name)) {
     throw conflict('duplicate', 'A group with this name exists already')
   }
-  if (countGroups(db) >= MAX_GROUPS) {
-    throw conflict('limit_reached', `There are at most ${MAX_GROUPS} groups`)
+  if (countGroups(db) >= configuredLimit('groups')) {
+    throw conflict('limit_reached', `There are at most ${configuredLimit('groups')} groups`)
   }
   return db
     .prepare<[string, string], GroupRow>(

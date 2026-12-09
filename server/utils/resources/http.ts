@@ -5,6 +5,7 @@ import type { Database } from 'better-sqlite3'
 import { getBooking } from '../../db/bookings'
 import { createAdminLimiter, type AdminLimiter } from '../api/admin-limit'
 import { apiConfig } from '../api/config'
+import { configuredLimit } from '../configured-limits'
 import { ApiError, notFound } from '../api/errors'
 import { requestIdOf } from '../api/admin-handler'
 import type { ServiceDeps, ServiceErrorCode, ServiceResult } from './service'
@@ -35,9 +36,15 @@ export function unwrap<T extends object>(result: ServiceResult<T>): T {
 
 let bookingLimiter: AdminLimiter | undefined
 
-/** Booking creation: a burst of 10, then one every 2 seconds, per user (per process). */
+/**
+ * Booking creation, per user (per process): NUXT_LIMITS_BOOKING_RATE_BURST at once (10), then
+ * NUXT_LIMITS_BOOKING_RATE_PER_MINUTE (30).
+ */
 export function takeBookingToken(event: H3Event, sub: string): void {
-  bookingLimiter ??= createAdminLimiter({ burst: 10, refillPerSec: 0.5 })
+  bookingLimiter ??= createAdminLimiter({
+    burst: configuredLimit('bookingRateBurst'),
+    refillPerSec: configuredLimit('bookingRatePerMinute') / 60,
+  })
   const wait = bookingLimiter.take(sub)
   if (wait === null) return
   setResponseHeader(event, 'retry-after', wait)

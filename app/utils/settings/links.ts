@@ -8,7 +8,10 @@ import { describeError, fieldProblems, parseApiError } from '~/utils/settings/ap
 export const MIN_LINK_PASSWORD_LENGTH = 8
 export const MAX_LINK_PASSWORD_LENGTH = 200
 export const MAX_LINK_LABEL_LENGTH = 100
-/** As the server (server/utils/links/service.ts): links a person can have, and a calendar. */
+/**
+ * The server's defaults (NUXT_LIMITS_LINKS_PER_USER, NUXT_LIMITS_LINKS_PER_CALENDAR): links a
+ * person can have, and a calendar. A refusal names the limit in force; these are for one that does not.
+ */
 export const MAX_LINKS_PER_PERSON = 50
 export const MAX_LINKS_PER_CALENDAR = 50
 
@@ -113,11 +116,11 @@ export function describeLinkCreateError(error: unknown): LinkFailure {
   }
   if (info.kind === 'conflict') {
     if (info.code === 'limit_reached') {
-      const max = MAX_LINKS_PER_PERSON
+      const max = info.max ?? MAX_LINKS_PER_PERSON
       return { byField: {}, alert: t('You can have at most {max} calendar links.', { max }) }
     }
     if (info.code === 'calendar_limit_reached') {
-      const max = MAX_LINKS_PER_CALENDAR
+      const max = info.max ?? MAX_LINKS_PER_CALENDAR
       return { byField: {}, alert: t('A calendar can have at most {max} links.', { max }) }
     }
     if (info.code === 'no_collection') {

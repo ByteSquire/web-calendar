@@ -1,10 +1,5 @@
 // Validation of the body of POST and PUT /api/views.
-import {
-  MAX_CALENDARS_PER_VIEW,
-  VIEW_ICONS,
-  type ViewCalendar,
-  type ViewInput,
-} from '../../db/views'
+import { VIEW_ICONS, type ViewCalendar, type ViewInput } from '../../db/views'
 import {
   FieldErrors,
   finish,
@@ -16,6 +11,7 @@ import {
   isRecord,
   type Parsed,
 } from './validation'
+import { configuredLimit } from '../configured-limits'
 
 export const MAX_VIEW_NAME_LENGTH = 80
 
@@ -33,8 +29,8 @@ function readCalendars(
     return []
   }
   // Checked before the entries, so an absurd list costs one comparison.
-  if (value.length > MAX_CALENDARS_PER_VIEW) {
-    errors.add('calendars', `must have at most ${MAX_CALENDARS_PER_VIEW} entries`)
+  if (value.length > configuredLimit('calendarsPerView')) {
+    errors.add('calendars', `must have at most ${configuredLimit('calendarsPerView')} entries`)
     return []
   }
 

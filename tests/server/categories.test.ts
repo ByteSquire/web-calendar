@@ -5,11 +5,11 @@ import {
   createCategory,
   deleteCategory,
   listCategories,
-  MAX_CATEGORIES_PER_USER,
   updateCategory,
 } from '../../server/db/categories'
 import { MAX_CATEGORY_NAME_LENGTH, parseCategoryInput } from '../../server/utils/api/categories'
 import { apiError, createUsers, openTestDb } from './api-fixtures'
+import { configuredLimit } from '../../server/utils/configured-limits'
 
 let db: Database
 let alice: number
@@ -166,7 +166,7 @@ describe('categories in the database', () => {
 
   it('stops at the cap of 200 own categories; shared ones do not count', () => {
     insertShared('Shared')
-    for (let i = 0; i < MAX_CATEGORIES_PER_USER; i += 1) {
+    for (let i = 0; i < configuredLimit('categoriesPerUser'); i += 1) {
       createCategory(db, alice, { name: `c${i}`, color: null })
     }
     expect(() => createCategory(db, alice, { name: 'one more', color: null })).toThrow(

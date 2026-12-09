@@ -1,8 +1,8 @@
 import type { Database } from 'better-sqlite3'
 import type { IcalSubscriptionRow } from './types'
+import { configuredLimit } from '../utils/configured-limits'
 
 /** At most this many subscriptions per user (shared ones do not count). */
-export const MAX_ICAL_SUBSCRIPTIONS_PER_USER = 50
 
 export class IcalSubscriptionError extends Error {
   constructor(
@@ -93,10 +93,10 @@ export function createIcalSubscription(
         'SELECT COUNT(*) AS count FROM ical_subscriptions WHERE owner_id = ?',
       )
       .get(userId)!
-    if (count >= MAX_ICAL_SUBSCRIPTIONS_PER_USER) {
+    if (count >= configuredLimit('subscriptionsPerUser')) {
       throw new IcalSubscriptionError(
         'limit_reached',
-        `At most ${MAX_ICAL_SUBSCRIPTIONS_PER_USER} calendar subscriptions are allowed per user`,
+        `At most ${configuredLimit('subscriptionsPerUser')} calendar subscriptions are allowed per user`,
       )
     }
     if (hasOwnUrl(db, userId, input.url, 0)) throw duplicateError()

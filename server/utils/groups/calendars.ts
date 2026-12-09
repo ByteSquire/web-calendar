@@ -13,7 +13,8 @@ import { USERS_GROUP } from './config'
 import { conflict, notFound, toBadRequest, upstreamFailed } from '../api/errors'
 import { groupPrincipal } from '../sharing/names'
 import { groupCalendarRules, shareFieldErrors, calendarView } from './service'
-import { MAX_CALENDARS_PER_GROUP, type ShareInput } from './rules'
+import type { ShareInput } from './rules'
+import { configuredLimit } from '../configured-limits'
 import { getGroupsPorts } from './ports'
 import {
   changeCalendar,
@@ -44,8 +45,11 @@ export async function createGroupCalendar(
       },
     ])
   }
-  if (countGroupCalendars(ctx.db, group.id) >= MAX_CALENDARS_PER_GROUP) {
-    throw conflict('limit_reached', `A group has at most ${MAX_CALENDARS_PER_GROUP} calendars`)
+  if (countGroupCalendars(ctx.db, group.id) >= configuredLimit('calendarsPerGroup')) {
+    throw conflict(
+      'limit_reached',
+      `A group has at most ${configuredLimit('calendarsPerGroup')} calendars`,
+    )
   }
   const principal = groupPrincipal(group.id)
   const path = `/${principal}/${randomUUID()}/`
@@ -55,8 +59,11 @@ export async function createGroupCalendar(
   try {
     row = ctx.atomic(() => {
       // Checked again inside the transaction: two requests cannot both take the last slot.
-      if (countGroupCalendars(ctx.db, group.id) >= MAX_CALENDARS_PER_GROUP) {
-        throw conflict('limit_reached', `A group has at most ${MAX_CALENDARS_PER_GROUP} calendars`)
+      if (countGroupCalendars(ctx.db, group.id) >= configuredLimit('calendarsPerGroup')) {
+        throw conflict(
+          'limit_reached',
+          `A group has at most ${configuredLimit('calendarsPerGroup')} calendars`,
+        )
       }
       const created = upsertGroupCalendar(ctx.db, {
         groupId: group.id,

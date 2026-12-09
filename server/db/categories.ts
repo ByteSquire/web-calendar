@@ -4,9 +4,9 @@
 import type { Database } from 'better-sqlite3'
 import { conflict } from '../utils/api/errors'
 import type { CategoryRow } from './types'
+import { configuredLimit } from '../utils/configured-limits'
 
 /** Not in the spec; stops one account from filling the table. */
-export const MAX_CATEGORIES_PER_USER = 200
 
 export interface CategoryEntry {
   id: number
@@ -53,10 +53,10 @@ export function createCategory(db: Database, userId: number, input: CategoryInpu
         'SELECT COUNT(*) AS count FROM categories WHERE owner_id = ?',
       )
       .get(userId)!
-    if (count >= MAX_CATEGORIES_PER_USER) {
+    if (count >= configuredLimit('categoriesPerUser')) {
       throw conflict(
         'limit_reached',
-        `At most ${MAX_CATEGORIES_PER_USER} categories are allowed per user`,
+        `At most ${configuredLimit('categoriesPerUser')} categories are allowed per user`,
       )
     }
     return db

@@ -261,6 +261,15 @@ describe('describeLinkCreateError', () => {
     expect(conflict('something_else')).toBe('The link was not created.')
   })
 
+  it('names the limit the server sends, since the limits are settings', () => {
+    const conflict = (code: string, max: unknown) =>
+      describeLinkCreateError(fetchError(409, { data: { code, max } })).alert
+    expect(conflict('limit_reached', 120)).toBe('You can have at most 120 calendar links.')
+    expect(conflict('calendar_limit_reached', 5)).toBe('A calendar can have at most 5 links.')
+    expect(conflict('limit_reached', 'many')).toBe('You can have at most 50 calendar links.')
+    expect(conflict('limit_reached', 0)).toBe('You can have at most 50 calendar links.')
+  })
+
   it('puts the level refusal of a busy-times-only calendar under the level, in words', () => {
     const failure = describeLinkCreateError(
       fetchError(400, {

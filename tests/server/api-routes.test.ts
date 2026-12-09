@@ -27,12 +27,12 @@ import viewsDelete from '../../server/api/views/[id].delete'
 import viewsPut from '../../server/api/views/[id].put'
 import viewsGet from '../../server/api/views/index.get'
 import viewsPost from '../../server/api/views/index.post'
-import { MAX_APP_TOKENS_PER_USER } from '../../server/db/app-tokens'
-import { MAX_VIEWS_PER_USER } from '../../server/db/views'
+
 import { setDb } from '../../server/utils/db'
 import { defineApiHandler, requireAdmin } from '../../server/utils/api/handler'
 import { getUserinfoClient } from '../../server/utils/api/userinfo-service'
 import { openTestDb, seedUserinfoEndpoint } from './api-fixtures'
+import { configuredLimit } from '../../server/utils/configured-limits'
 
 vi.mock('../../server/utils/auth/nitro', async () => {
   const { createError } = await import('h3')
@@ -478,7 +478,7 @@ describe('app tokens', () => {
     expect(bad.status).toBe(400)
     expect(bad.body.data.fields).toEqual([{ field: 'label', message: expect.any(String) }])
 
-    for (let i = 0; i < MAX_APP_TOKENS_PER_USER; i += 1) {
+    for (let i = 0; i < configuredLimit('appTokensPerUser'); i += 1) {
       expect((await call('alice', 'POST', '/api/app-tokens', { label: `t${i}` })).status).toBe(201)
     }
     const full = await call('alice', 'POST', '/api/app-tokens', { label: 'one more' })
@@ -623,7 +623,7 @@ describe('views', () => {
       .pluck()
       .get() as number
     const insert = db.prepare(`INSERT INTO views (name, owner_id) VALUES ('v', ?)`)
-    for (let i = 0; i < MAX_VIEWS_PER_USER; i += 1) insert.run(alice)
+    for (let i = 0; i < configuredLimit('viewsPerUser'); i += 1) insert.run(alice)
 
     const reply = await call('alice', 'POST', '/api/views', VIEW)
     expect(reply.status).toBe(409)

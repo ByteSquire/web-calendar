@@ -487,6 +487,17 @@
         "initialValue": true
       },
       {
+        "name": "resourcesMaxBookingInfo",
+        "type": "info",
+        "label": "Longest booking (NUXT_LIMITS_BOOKING_MAX_HOURS): the most hours one booking of a resource may last, from 1 to 8760. Longer bookings are refused. The other limits (NUXT_LIMITS_*, see the README) can be added as environment variables."
+      },
+      {
+        "name": "resourcesMaxBookingHours",
+        "type": "text",
+        "label": "Longest booking (hours)",
+        "initialValue": "24"
+      },
+      {
         "name": "timeZoneInfo",
         "type": "info",
         "label": "Time zone (TZ): the organization's IANA time zone, for example Europe/Berlin. The app shows and plans times in it by default."
@@ -680,6 +691,7 @@
         "NUXT_SHARING_SHARED_OWNERS={Context.sharingOwners}",
         "NUXT_RESOURCES_RECONCILE_INTERVAL_SEC={Context.resourcesReconcile}",
         "NUXT_RESOURCES_MANAGER_CANCEL={if Context.resourcesManagerCancel}true{else}false{/if}",
+        "NUXT_LIMITS_BOOKING_MAX_HOURS={Context.resourcesMaxBookingHours}",
         "NUXT_DEMO={if Context.demo}true{else}false{/if}",
         "TZ={Context.timeZone}"
       ],

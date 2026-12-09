@@ -28,15 +28,16 @@ import type { CalendarRow, GroupRow } from '../../db/types'
 import { reservedGroupNames } from './claim'
 import { ApiError, conflict, toBadRequest, type FieldError } from '../api/errors'
 import type { CalendarAclInput } from '../../db/calendar-acl'
-import { MAX_GROUPS, type ShareInput } from './rules'
+import type { ShareInput } from './rules'
+import { configuredLimit } from '../configured-limits'
 
 /** A new app group: the name must be free of every source and of the reserved names. */
 export function createCustomGroup(db: Database, name: string, adminGroup: string): GroupRow {
   if (reservedGroupNames(adminGroup).includes(name.toLowerCase()) || groupNameTaken(db, name)) {
     throw conflict('duplicate', 'A group with this name already exists or the name is reserved')
   }
-  if (countAllGroups(db) >= MAX_GROUPS) {
-    throw conflict('limit_reached', `There are at most ${MAX_GROUPS} groups`)
+  if (countAllGroups(db) >= configuredLimit('groups')) {
+    throw conflict('limit_reached', `There are at most ${configuredLimit('groups')} groups`)
   }
   return insertCustomGroup(db, name)
 }
@@ -237,7 +238,7 @@ const UNKNOWN_PERSON = 'Unknown person'
 
 /**
  * The name to show for each of `subs`, in one query (a calendar has at most
- * MAX_SHARES_PER_CALENDAR shares): the name, else the username. A sub without a user row is left out.
+ * NUXT_LIMITS_SHARES_PER_GROUP_CALENDAR shares): the name, else the username. A sub without a user row is left out.
  */
 function personLabels(db: Database, subs: readonly string[]): Map<string, string> {
   const unique = [...new Set(subs)]

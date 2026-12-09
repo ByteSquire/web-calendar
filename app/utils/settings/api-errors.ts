@@ -21,6 +21,8 @@ export interface ApiErrorInfo {
   code: string | null
   /** Why the iCal proxy failed (502 of `/data`). */
   reason: string | null
+  /** The limit a 409 `limit_reached` names, when the server sends it (the limits are settings). */
+  max: number | null
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -90,6 +92,7 @@ export function parseApiError(error: unknown): ApiErrorInfo {
     fields: readFields(details.fields),
     code: text(details.code),
     reason: text(details.reason),
+    max: Number.isSafeInteger(details.max) && Number(details.max) > 0 ? Number(details.max) : null,
   }
 }
 

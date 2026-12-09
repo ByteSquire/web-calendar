@@ -4,10 +4,8 @@
 import type { Database } from 'better-sqlite3'
 import { conflict } from '../utils/api/errors'
 import type { ViewRow } from './types'
+import { configuredLimit } from '../utils/configured-limits'
 
-export const MAX_VIEWS_PER_USER = 100
-export const MAX_ADMIN_VIEWS = 100
-export const MAX_CALENDARS_PER_VIEW = 200
 export const VIEW_ICONS = ['calendar', 'users', 'layers', 'shield', 'star'] as const
 export type ViewIconName = (typeof VIEW_ICONS)[number]
 
@@ -81,7 +79,7 @@ export function listViews(db: Database, userId: number): ViewEntry[] {
     .map(toView)
 }
 
-/** Throws a 409 `limit_reached` when the user has `MAX_VIEWS_PER_USER` views already. */
+/** Throws a 409 `limit_reached` when the user has as many views as NUXT_LIMITS_VIEWS_PER_USER allows already. */
 export function createView(db: Database, userId: number, input: ViewInput): ViewEntry {
   const create = db.transaction(() => {
     const { count } = db
@@ -89,8 +87,11 @@ export function createView(db: Database, userId: number, input: ViewInput): View
         'SELECT COUNT(*) AS count FROM views WHERE owner_id = ? AND is_admin = 0',
       )
       .get(userId)!
-    if (count >= MAX_VIEWS_PER_USER) {
-      throw conflict('limit_reached', `At most ${MAX_VIEWS_PER_USER} views are allowed per user`)
+    if (count >= configuredLimit('viewsPerUser')) {
+      throw conflict(
+        'limit_reached',
+        `At most ${configuredLimit('viewsPerUser')} views are allowed per user`,
+      )
     }
     return db
       .prepare<[string, string, number, string], ViewRow>(
@@ -126,14 +127,17 @@ export function deleteView(db: Database, userId: number, id: number): boolean {
   )
 }
 
-/** Throws a 409 `limit_reached` at `MAX_ADMIN_VIEWS`. The view has no owner. */
+/** Throws a 409 `limit_reached` at NUXT_LIMITS_SHARED_VIEWS. The view has no owner. */
 export function createAdminView(db: Database, input: ViewInput): ViewEntry {
   const create = db.transaction(() => {
     const { count } = db
       .prepare<[], { count: number }>('SELECT COUNT(*) AS count FROM views WHERE is_admin = 1')
       .get()!
-    if (count >= MAX_ADMIN_VIEWS) {
-      throw conflict('limit_reached', `At most ${MAX_ADMIN_VIEWS} shared views are allowed`)
+    if (count >= configuredLimit('sharedViews')) {
+      throw conflict(
+        'limit_reached',
+        `At most ${configuredLimit('sharedViews')} shared views are allowed`,
+      )
     }
     return db
       .prepare<[string, string, string], ViewRow>(

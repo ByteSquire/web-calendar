@@ -4,11 +4,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   deleteCalendarPref,
   listCalendarPrefs,
-  MAX_PREFS_PER_USER,
   setCalendarPref,
 } from '../../server/db/calendar-prefs'
 import { parseCalendarPrefInput, parseCalendarPrefRef } from '../../server/utils/api/calendar-prefs'
 import { apiError, createUsers, openTestDb } from './api-fixtures'
+import { configuredLimit } from '../../server/utils/configured-limits'
 
 let db: Database
 let alice: number
@@ -189,14 +189,14 @@ describe('calendar prefs in the database', () => {
   })
 
   it('allows 500 refs per user; changing an existing one still works at the limit', () => {
-    for (let i = 0; i < MAX_PREFS_PER_USER; i += 1)
+    for (let i = 0; i < configuredLimit('calendarPrefsPerUser'); i += 1)
       setCalendarPref(db, alice, { ref: `ics:${i + 1}` })
 
     expect(() => setCalendarPref(db, alice, { ref: 'ics:501' })).toThrow(
       apiError(409, 'limit_reached'),
     )
     expect(setCalendarPref(db, alice, { ref: 'ics:7', visible: false }).visible).toBe(false)
-    expect(listCalendarPrefs(db, alice)).toHaveLength(MAX_PREFS_PER_USER)
+    expect(listCalendarPrefs(db, alice)).toHaveLength(configuredLimit('calendarPrefsPerUser'))
     expect(() => setCalendarPref(db, bob, { ref: 'ics:501' })).not.toThrow()
 
     deleteCalendarPref(db, alice, 'ics:1')

@@ -506,6 +506,10 @@ describe('bookings module', () => {
     expect(
       code(createBooking(db, booking(resourceId, user, s, '2030-01-04T09:00:00Z'), { now: NOW })),
     ).toBe('too_long')
+    const longer = booking(resourceId, user, s, '2030-01-04T09:00:00Z')
+    expect(
+      code(createBooking(db, longer, { now: NOW, limits: { maxDurationMs: undefined } })),
+    ).toBe('too_long')
     expect(code(book(9, 10, user, '2032-01-02'))).toBe('too_far_ahead')
     const limited = { now: NOW, limits: { maxPerRequesterPerDay: 2 } }
     createBooking(db, booking(resourceId, user, ...slot(1, 2)), limited)

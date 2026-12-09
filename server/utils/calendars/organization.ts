@@ -7,15 +7,18 @@ import type { CalendarRow } from '../../db/types'
 import { conflict, upstreamFailed } from '../api/errors'
 import { ORGANIZATION_PRINCIPAL } from '../sharing/types'
 import { RADICALE_DOWN, type CalendarContext } from './manage'
+import { configuredLimit } from '../configured-limits'
 
 /** Not in the spec; keeps one page of the admin list readable and the discovery run short. */
-export const MAX_ORGANIZATION_CALENDARS = 200
 
 function refuseAtLimit(ctx: CalendarContext): void {
-  if (countOrganizationCalendars(ctx.db, ORGANIZATION_PRINCIPAL) >= MAX_ORGANIZATION_CALENDARS) {
+  if (
+    countOrganizationCalendars(ctx.db, ORGANIZATION_PRINCIPAL) >=
+    configuredLimit('organizationCalendars')
+  ) {
     throw conflict(
       'limit_reached',
-      `The organization has at most ${MAX_ORGANIZATION_CALENDARS} calendars`,
+      `The organization has at most ${configuredLimit('organizationCalendars')} calendars`,
     )
   }
 }

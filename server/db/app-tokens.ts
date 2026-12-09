@@ -2,9 +2,9 @@ import { createHmac, randomBytes } from 'node:crypto'
 import type { Database } from 'better-sqlite3'
 import { signinCutoff } from '../utils/auth/window'
 import type { AppTokenRow } from './types'
+import { configuredLimit } from '../utils/configured-limits'
 
 /** FR-31: at most this many unexpired tokens per user. */
-export const MAX_APP_TOKENS_PER_USER = 10
 const MAX_LABEL_LENGTH = 100
 const TOKEN_PREFIX = 'wcal_'
 /** `last_used_at` is refreshed at most this often, so a busy client does not write on every request. */
@@ -106,10 +106,10 @@ export function createAppToken(
         'SELECT COUNT(*) AS count FROM app_tokens WHERE user_id = ? AND expires_at > ?',
       )
       .get(userId, now.toISOString())!
-    if (count >= MAX_APP_TOKENS_PER_USER) {
+    if (count >= configuredLimit('appTokensPerUser')) {
       throw new AppTokenError(
         'limit_reached',
-        `At most ${MAX_APP_TOKENS_PER_USER} app tokens are allowed per user`,
+        `At most ${configuredLimit('appTokensPerUser')} app tokens are allowed per user`,
       )
     }
     const { lastInsertRowid } = db

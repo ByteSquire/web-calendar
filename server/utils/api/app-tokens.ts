@@ -5,7 +5,6 @@ import {
   AppTokenError,
   createAppToken,
   listAppTokens,
-  MAX_APP_TOKENS_PER_USER,
   revokeAllAppTokens,
   revokeAppToken,
   type AppTokenSummary,
@@ -21,6 +20,7 @@ import {
   readText,
   type Parsed,
 } from './validation'
+import { configuredLimit } from '../configured-limits'
 
 export const MAX_TOKEN_LABEL_LENGTH = 64
 
@@ -56,7 +56,7 @@ export function listTokens(db: Database, userId: number, now = new Date()): AppT
       ...token,
       expired: token.expiresAt <= iso,
     })),
-    limit: MAX_APP_TOKENS_PER_USER,
+    limit: configuredLimit('appTokensPerUser'),
   }
 }
 

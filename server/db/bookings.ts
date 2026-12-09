@@ -1,5 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import type { Database } from 'better-sqlite3'
+import { LIMITS } from '../limits.mjs'
+import { configuredLimit } from '../utils/configured-limits'
 import { getResource } from './resources'
 import type { BookingRow, BookingStatus } from './types'
 
@@ -19,11 +21,24 @@ export interface BookingLimits {
   maxLivePerRequester: number
 }
 
+const HOUR_MS = 60 * 60 * 1000
+
+/** The defaults of the table in server/limits.mjs. */
 export const DEFAULT_BOOKING_LIMITS: BookingLimits = {
-  maxDurationMs: 24 * 60 * 60 * 1000,
-  maxPerRequesterPerDay: 10,
-  maxLookaheadMs: 365 * 24 * 60 * 60 * 1000,
-  maxLivePerRequester: 50,
+  maxDurationMs: LIMITS.bookingMaxHours.default * HOUR_MS,
+  maxPerRequesterPerDay: LIMITS.bookingsPerDay.default,
+  maxLookaheadMs: LIMITS.bookingLookaheadDays.default * 24 * HOUR_MS,
+  maxLivePerRequester: LIMITS.openBookingsPerUser.default,
+}
+
+/** The limits in force: the NUXT_LIMITS_BOOKING* variables, or the defaults. */
+export function configuredBookingLimits(): BookingLimits {
+  return {
+    maxDurationMs: configuredLimit('bookingMaxHours') * HOUR_MS,
+    maxPerRequesterPerDay: configuredLimit('bookingsPerDay'),
+    maxLookaheadMs: configuredLimit('bookingLookaheadDays') * 24 * HOUR_MS,
+    maxLivePerRequester: configuredLimit('openBookingsPerUser'),
+  }
 }
 
 export type BookingErrorCode =
@@ -87,7 +102,9 @@ export function createBooking(
   options: { now?: Date; limits?: Partial<BookingLimits> } = {},
 ): BookingResult<{ booking: BookingRow }> {
   const now = options.now ?? new Date()
-  const limits = { ...DEFAULT_BOOKING_LIMITS, ...options.limits }
+  // A limit given as undefined keeps its default: a missing setting must not lift the limit.
+  const given = Object.entries(options.limits ?? {}).filter(([, value]) => value !== undefined)
+  const limits: BookingLimits = { ...configuredBookingLimits(), ...Object.fromEntries(given) }
   const startAt = toUtc(input.startAt)
   const endAt = toUtc(input.endAt)
   if (!startAt || !endAt || endAt <= startAt || input.eventUid === '') return fail('invalid_slot')

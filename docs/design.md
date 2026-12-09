@@ -316,7 +316,8 @@ on update of status, slot or resource refuse an overlap of approved bookings (ha
 is the unique-slot guarantee of FR-17; deleting a resource is refused while it has bookings
 (deactivate instead), a requester cannot be deleted either, an approver or a booking calendar that
 goes away is set to NULL. The default limits (24 h, 10 bookings per requester and UTC day, 365 days
-ahead) are placeholders. DB modules: `calendar-acl.ts`, `resources.ts`, `resource-acl.ts`,
+ahead) are placeholders; each is a setting (`NUXT_LIMITS_BOOKING_*`, below), one value for every
+resource, and a limit passed as undefined keeps its default. DB modules: `calendar-acl.ts`, `resources.ts`, `resource-acl.ts`,
 `bookings.ts`, `audit-log.ts`. Principal case is kept as sent: Radicale tells `Ab` and `ab` apart, so ids are case-sensitive everywhere.
 
 **Resource model (Q12 — revised 2026-10-31, Phase 3):**
@@ -731,6 +732,23 @@ default for `ssr: false` is the public Iconify API, which is switched off). The 
 and the per-feature controls for Phase 3 are in `docs/security-review.md`; the open items are in
 §12 and the prerequisites in §8. `users.is_admin` is informational only: admin routes ask the provider and
 fail closed when the groups claim is missing from both userinfo and the token (`requireAdmin`).
+
+**Tunable limits.** The quotas and rate limits an operator may want to change are settings:
+`NUXT_LIMITS_*`, defined once in `server/limits.mjs` with a default, a floor of at least 1 and a
+ceiling, so no value switches a limit off (README "Limits" lists them). The start-up check
+(`server/validate-config.mjs`) refuses a value outside the range; the server reads them from
+`process.env` through `configuredLimit()` (`server/utils/configured-limits.ts`), plain and without
+Nitro so the DB modules use it directly, and falls back to the default for anything invalid. A
+409 `limit_reached` of the links carries `max`, so the browser names the limit in force. They cover
+bookings, the admin and booking rate limits, calendar links (counts, concurrent reads and the
+buckets of wrong passwords and reads, whose ceilings stay low because they slow down guessing),
+what a person or the organization may keep, groups and the iCal proxy's cache. Fixed on purpose:
+lengths of names and addresses, body and header sizes, the login throttle, the external-account
+proxy's limiter (`MAX_EXTERNAL_ACCOUNTS` included, which the browser shares), and the spans the
+browser asks for (a link's 400 days, the 62 days of availability). Not settings yet, though of
+the same kind: the access rules of a resource (200), the 2000 people of the pickers and lists,
+the 20 people of a filter, the 50 resources of one availability request and the 200 groups read
+from a claim.
 
 ---
 
@@ -1203,8 +1221,9 @@ enforcement point. The mechanics below were **tested in spike S5** (Radicale 3.9
 /api/groups/:id/calendars/:calendarId`, `PUT .../shares` (the complete list), and `GET
 /api/people` for the pickers. Errors: `400` with the fields, `401`, `403`, `404`, `409`
     (`duplicate`, `limit_reached`, `has_calendars`), `429`, `502`. Limits: 200 groups, 500
-    members per app group, 50 calendars per group, 100 shares per calendar, calendar names of 1 to
-    100 characters, colours as `#rrggbb`.
+    members per app group, 50 calendars per group, 100 shares per calendar (each a setting,
+    `NUXT_LIMITS_*`, §6 "Tunable limits"), calendar names of 1 to 100 characters, colours as
+    `#rrggbb`.
   - _Security notes._ Managers may share their group's calendars with **anybody**, including
     people outside the group; that was chosen on purpose (managers manage the calendars fully)
     and every share is audited. `GET /api/people` gives every signed-in person the **names and user
@@ -1394,7 +1413,7 @@ enforcement point. The mechanics below were **tested in spike S5** (Radicale 3.9
     an access rule), so it does not depend on the admin who made it; it ends when it is removed or
     the calendar goes (`calendar_id` cascades).
   - _Making one_ (audited as `calendar_link.created`, at most 50 links a person and 50 a calendar
-    of the access page whoever made them, 409 `limit_reached` and `calendar_limit_reached`,
+    of the access page whoever made them (settings, §6 "Tunable limits"), 409 `limit_reached` and `calendar_limit_reached`,
     a label of up to 100 characters, default the calendar's name, a password of 8 to 200
     characters): `POST /api/calendar-links` (`defineMemberHandler`) takes `calendarHref`, the app's
     address of the calendar (`/caldav/<sub>/…/`), which must be one calendar in the caller's **own**
@@ -2546,7 +2565,8 @@ off, which the reconcile already ignores; a calendar owned by a member and named
   accept/decline is app-side state with an audit trail (not CalDAV scheduling). Availability
   for third-party clients is a derived calendar collection with approved blocks as `BUSY` and
   pending as `BUSY-TENTATIVE`. See §5 resource model. Part 1 is built (unit tests pass);
-  the open parts are listed in the Phase 3 status (§11). The booking limits are placeholders.
+  the open parts are listed in the Phase 3 status (§11). The booking limits are placeholders, and
+  settings (`NUXT_LIMITS_BOOKING_*`).
 - **Public view credentials** — service credential and published list. Decided
   when the feature is scheduled.
 - **AGPLv3 dependency audit** — confirm every dependency is AGPLv3-compatible before

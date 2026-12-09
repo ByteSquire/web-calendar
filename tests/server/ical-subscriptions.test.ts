@@ -3,10 +3,7 @@ import { fileURLToPath } from 'node:url'
 import type { Database } from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDatabase } from '../../server/db/connection'
-import {
-  listIcalSubscriptions,
-  MAX_ICAL_SUBSCRIPTIONS_PER_USER,
-} from '../../server/db/ical-subscriptions'
+import { listIcalSubscriptions } from '../../server/db/ical-subscriptions'
 import { loadMigrationsFromDir, runMigrations } from '../../server/db/migrate'
 import { upsertUser } from '../../server/db/users'
 import { createAddressPolicy, type Resolver } from '../../server/utils/ical-proxy/ssrf'
@@ -15,6 +12,7 @@ import {
   changeSubscription,
   removeSubscription,
 } from '../../server/utils/ical-proxy/subscriptions'
+import { configuredLimit } from '../../server/utils/configured-limits'
 
 // The endpoint logic around the store: validation, the SSRF check of the address, and the API
 // errors (400 / 404 / 409) the routes turn into HTTP responses.
@@ -144,7 +142,7 @@ describe('addSubscription', () => {
       addSubscription(db, policy, alice, body('webcal://feeds.example/a.ics')),
     ).rejects.toEqual(apiError(409, { data: { code: 'duplicate' } }))
 
-    for (let n = 1; n < MAX_ICAL_SUBSCRIPTIONS_PER_USER; n++) {
+    for (let n = 1; n < configuredLimit('subscriptionsPerUser'); n++) {
       await addSubscription(db, policy, alice, body(`https://feeds.example/${n}.ics`))
     }
     await expect(

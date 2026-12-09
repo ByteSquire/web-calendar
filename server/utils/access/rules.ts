@@ -7,6 +7,7 @@ import type { FieldError } from '../api/errors'
 import { FieldErrors, isRecord, readObject, type Parsed } from '../api/validation'
 import { isValidSubject } from '../auth/subject'
 import { isGroupName } from '../groups/htgroup'
+import { configuredLimit } from '../configured-limits'
 
 /** `admin` never reaches Radicale (design §8), `public` belongs to the public view (FR-27). */
 export const ACCESS_PERMISSIONS = [
@@ -16,16 +17,14 @@ export const ACCESS_PERMISSIONS = [
 ] as const satisfies readonly Permission[]
 export const ACCESS_PRINCIPAL_TYPES = ['user', 'group', 'authenticated'] as const
 
-export const MAX_RULES_PER_CALENDAR = 200
-
 export function parseRulesBody(body: unknown): Parsed<CalendarAclInput[]> {
   const errors = new FieldErrors()
   const object = readObject(body, errors)
   const rules: CalendarAclInput[] = []
   if (!Array.isArray(object.rules)) {
     if (errors.ok) errors.add('rules', 'must be a list')
-  } else if (object.rules.length > MAX_RULES_PER_CALENDAR) {
-    errors.add('rules', `must have at most ${MAX_RULES_PER_CALENDAR} rules`)
+  } else if (object.rules.length > configuredLimit('rulesPerCalendar')) {
+    errors.add('rules', `must have at most ${configuredLimit('rulesPerCalendar')} rules`)
   } else {
     const seen = new Set<string>()
     object.rules.forEach((raw: unknown, index) => {

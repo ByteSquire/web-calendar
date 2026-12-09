@@ -9,11 +9,11 @@ import {
   findVisibleIcalSubscription,
   IcalSubscriptionError,
   listIcalSubscriptions,
-  MAX_ICAL_SUBSCRIPTIONS_PER_USER,
   updateIcalSubscription,
 } from '../../server/db/ical-subscriptions'
 import { loadMigrationsFromDir, runMigrations } from '../../server/db/migrate'
 import { upsertUser } from '../../server/db/users'
+import { configuredLimit } from '../../server/utils/configured-limits'
 
 const migrationsDir = fileURLToPath(new URL('../../server/db/migrations', import.meta.url))
 
@@ -84,26 +84,26 @@ describe('createIcalSubscription', () => {
   })
 
   it('stops at the limit of the user, and only theirs', () => {
-    for (let n = 1; n <= MAX_ICAL_SUBSCRIPTIONS_PER_USER; n++) {
+    for (let n = 1; n <= configuredLimit('subscriptionsPerUser'); n++) {
       createIcalSubscription(db, alice, input(n))
     }
     expect(() => createIcalSubscription(db, alice, input(999))).toThrow(
       expect.objectContaining({ code: 'limit_reached' }),
     )
     expect(() => createIcalSubscription(db, bob, input(999))).not.toThrow()
-    expect(listIcalSubscriptions(db, alice)).toHaveLength(MAX_ICAL_SUBSCRIPTIONS_PER_USER)
+    expect(listIcalSubscriptions(db, alice)).toHaveLength(configuredLimit('subscriptionsPerUser'))
   })
 
   it('does not count shared subscriptions against the limit', () => {
     for (let n = 1; n <= 5; n++) insertShared(`Shared ${n}`, `https://shared.example/${n}.ics`)
-    for (let n = 1; n <= MAX_ICAL_SUBSCRIPTIONS_PER_USER; n++) {
+    for (let n = 1; n <= configuredLimit('subscriptionsPerUser'); n++) {
       createIcalSubscription(db, alice, input(n))
     }
   })
 
   it('frees a place when a subscription is deleted', () => {
     const first = createIcalSubscription(db, alice, input(0))
-    for (let n = 1; n < MAX_ICAL_SUBSCRIPTIONS_PER_USER; n++) {
+    for (let n = 1; n < configuredLimit('subscriptionsPerUser'); n++) {
       createIcalSubscription(db, alice, input(n))
     }
     deleteIcalSubscription(db, alice, first.id)

@@ -15,11 +15,8 @@ import {
   type Parsed,
 } from '../api/validation'
 import type { Permission } from '../../db/types'
+import { configuredLimit } from '../configured-limits'
 
-export const MAX_GROUPS = 200
-export const MAX_MEMBERS = 500
-export const MAX_CALENDARS_PER_GROUP = 50
-export const MAX_SHARES_PER_CALENDAR = 100
 export const MAX_CALENDAR_NAME = 100
 export const MAX_GROUP_NAME = 64
 export const MAX_PEOPLE = 2000
@@ -76,7 +73,7 @@ export function parseOidcImport(body: unknown): Parsed<{ externalId: string }> {
   return finish(errors, () => ({ externalId: raw as string }))
 }
 
-/** `{ members }`: the complete list of `sub` ids as given (case matters), unique, at most MAX_MEMBERS. */
+/** `{ members }`: the complete list of `sub` ids as given (case matters), unique, at most NUXT_LIMITS_MEMBERS_PER_GROUP. */
 export function parseMembersBody(body: unknown): Parsed<string[]> {
   return parsePeopleList(body, 'members')
 }
@@ -93,8 +90,8 @@ function parsePeopleList(body: unknown, key: 'members' | 'managers'): Parsed<str
   const list: unknown = object[key]
   if (!Array.isArray(list)) {
     if (errors.ok) errors.add(key, 'must be a list')
-  } else if (list.length > MAX_MEMBERS) {
-    errors.add(key, `must have at most ${MAX_MEMBERS} people`)
+  } else if (list.length > configuredLimit('membersPerGroup')) {
+    errors.add(key, `must have at most ${configuredLimit('membersPerGroup')} people`)
   } else {
     const seen = new Set<string>()
     list.forEach((raw: unknown, index) => {
@@ -149,8 +146,8 @@ export function parseSharesBody(body: unknown): Parsed<ShareInput[]> {
   const shares: ShareInput[] = []
   if (!Array.isArray(object.shares)) {
     if (errors.ok) errors.add('shares', 'must be a list')
-  } else if (object.shares.length > MAX_SHARES_PER_CALENDAR) {
-    errors.add('shares', `must have at most ${MAX_SHARES_PER_CALENDAR} shares`)
+  } else if (object.shares.length > configuredLimit('sharesPerGroupCalendar')) {
+    errors.add('shares', `must have at most ${configuredLimit('sharesPerGroupCalendar')} shares`)
   } else {
     const seen = new Set<string>()
     object.shares.forEach((raw: unknown, index) => {

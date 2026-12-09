@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { LIMITS } from '../server/limits.mjs'
 import { OUTBOUND_OPEN_MESSAGE, validateEnv } from '../server/validate-config.mjs'
 import { ALLOW_PRIVATE_ACK_VARIABLE, outboundScopeError } from '../server/utils/ical-proxy/config'
 
@@ -927,5 +928,34 @@ describe('the examples list what the validator knows (L2)', () => {
     expect(health).toContain('/caldav/')
     expect(health).toContain('401')
     expect(health).toMatch(/start_interval: 2s/)
+  })
+})
+
+describe('validateEnv: tunable limits', () => {
+  const specs = Object.values(LIMITS)
+
+  it.each(specs)('accepts $env from its minimum to its maximum', (spec) => {
+    for (const ok of [spec.min, spec.default, spec.max].map(String)) {
+      expect(validateEnv({ ...valid, [spec.env]: ok }).errors).toEqual([])
+    }
+  })
+
+  it.each(specs)('refuses $env outside its range or not a whole number', (spec) => {
+    for (const bad of [spec.min - 1, spec.max + 1, '', '1.5', 'abc', '-1'].map(String)) {
+      const { errors } = validateEnv({ ...valid, [spec.env]: bad })
+      expect(errors).toEqual([
+        expect.stringContaining(`${spec.env} must be a whole number from ${spec.min} to`),
+      ])
+    }
+  })
+
+  it('has one variable per limit, each default inside its range and every floor at least 1', () => {
+    expect(new Set(specs.map((spec) => spec.env)).size).toBe(specs.length)
+    for (const spec of specs) {
+      expect(spec.env).toMatch(/^NUXT_LIMITS_[A-Z_]+$/)
+      expect(spec.min).toBeGreaterThanOrEqual(1)
+      expect(spec.default).toBeGreaterThanOrEqual(spec.min)
+      expect(spec.default).toBeLessThanOrEqual(spec.max)
+    }
   })
 })

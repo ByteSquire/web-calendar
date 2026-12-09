@@ -2,16 +2,13 @@ import { IcalFetchError } from './errors'
 import type { IcalProxyConfig } from './config'
 import { fetchIcal, type FetchOptions, type FetchResult } from './fetcher'
 import type { AddressPolicy } from './ssrf'
+import { configuredLimit } from '../configured-limits'
 
 // The in-memory cache in front of the fetcher (design §4, §7). Within the TTL a file is served
 // without asking the source; after that the source is asked again with the stored validators
 // (a 304 keeps the body). Any failure drops the entry and is reported: an outage shows an error,
 // never stale data. The cache is bounded, concurrent requests for one URL share one fetch, and
 // one user can have only a few fetches running at the same time.
-
-export const MAX_CACHE_ENTRIES = 200
-export const MAX_CACHE_BYTES = 64 * 1024 * 1024
-export const MAX_FETCHES_PER_USER = 4
 
 export interface IcalDocument {
   body: string
@@ -101,15 +98,15 @@ export function createIcalProxy(deps: IcalProxyDeps): IcalProxy {
   const now = deps.now ?? Date.now
   const fetchFile = deps.fetch ?? fetchIcal
   const log = deps.log ?? ((message: string) => console.warn(message))
-  const maxEntries = deps.maxEntries ?? MAX_CACHE_ENTRIES
-  const maxBytes = deps.maxBytes ?? MAX_CACHE_BYTES
+  const maxEntries = deps.maxEntries ?? configuredLimit('icalCacheEntries')
+  const maxBytes = deps.maxBytes ?? configuredLimit('icalCacheMegabytes') * 1024 * 1024
   const ttlMs = config.cacheTtlSec * 1000
 
   // A Map iterates in insertion order, so re-inserting on use keeps the least recently used first.
   const entries = new Map<string, Entry>()
   let totalBytes = 0
   const inFlight = new Map<string, Promise<IcalDocument>>()
-  const limiter = new KeyedLimiter(deps.maxFetchesPerUser ?? MAX_FETCHES_PER_USER)
+  const limiter = new KeyedLimiter(deps.maxFetchesPerUser ?? configuredLimit('icalFetchesPerUser'))
 
   function remove(url: string): void {
     const entry = entries.get(url)

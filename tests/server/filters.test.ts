@@ -5,7 +5,6 @@ import {
   createFilter,
   deleteFilter,
   listFilters,
-  MAX_FILTERS_PER_USER,
   updateFilter,
   type FilterInput,
 } from '../../server/db/filters'
@@ -15,6 +14,7 @@ import {
   parseFilterInput,
 } from '../../server/utils/api/filters'
 import { apiError, createUsers, openTestDb } from './api-fixtures'
+import { configuredLimit } from '../../server/utils/configured-limits'
 
 let db: Database
 let alice: number
@@ -229,7 +229,7 @@ describe('filters in the database', () => {
   })
 
   it('allows 100 filters per user and answers 409 for the 101st', () => {
-    for (let i = 0; i < MAX_FILTERS_PER_USER; i += 1) {
+    for (let i = 0; i < configuredLimit('filtersPerUser'); i += 1) {
       createFilter(db, alice, { ...FILTER, name: `f${i}` })
     }
     expect(() => createFilter(db, alice, FILTER)).toThrow(apiError(409, 'limit_reached'))

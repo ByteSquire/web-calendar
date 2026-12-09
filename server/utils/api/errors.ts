@@ -57,8 +57,10 @@ export function conflict(
     | 'has_bookings'
     | 'default_calendar',
   message: string,
+  /** `max`: the limit that was reached, for the browser's own wording of it. */
+  extra: { max?: number } = {},
 ): ApiError {
-  return new ApiError(409, message, { code })
+  return new ApiError(409, message, { code, ...extra })
 }
 
 /** 502: the calendar server (Radicale) did not do what was asked; nothing was changed here. */

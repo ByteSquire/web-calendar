@@ -5,6 +5,7 @@ import type { Database } from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
 import { createError, getRequestHeader, setResponseHeader, type H3Event } from 'h3'
 import { recordAudit } from '../../db/audit-log'
+import { configuredLimit } from '../configured-limits'
 import { createAdminLimiter, type AdminLimiter } from './admin-limit'
 import { defineApiHandler, requireAdmin, type ApiUser } from './handler'
 import type { Identity } from '../auth/authenticate'
@@ -25,7 +26,10 @@ export interface AdminContext {
 }
 
 export interface AdminHandlerOptions {
-  /** Tests inject their own; the default is one shared limiter (about 60 per minute). */
+  /**
+   * Tests inject their own; the default is one shared limiter: NUXT_LIMITS_ADMIN_RATE_BURST (20)
+   * at once, then NUXT_LIMITS_ADMIN_RATE_PER_MINUTE (60).
+   */
   limiter?: AdminLimiter
 }
 
@@ -33,10 +37,14 @@ let sharedLimiter: AdminLimiter | undefined
 
 /**
  * Takes one request from the caller's bucket, or answers 429 with `Retry-After`. Shared by the
- * admin and the group-member frames: both are "about 60 per minute per user".
+ * admin and the group-member frames, per user.
  */
 export function checkRateLimit(event: H3Event, sub: string, limiter?: AdminLimiter): void {
-  const wait = (limiter ?? (sharedLimiter ??= createAdminLimiter())).take(sub)
+  sharedLimiter ??= createAdminLimiter({
+    burst: configuredLimit('adminRateBurst'),
+    refillPerSec: configuredLimit('adminRatePerMinute') / 60,
+  })
+  const wait = (limiter ?? sharedLimiter).take(sub)
   if (wait !== null) {
     setResponseHeader(event, 'retry-after', wait)
     throw createError({ statusCode: 429, statusMessage: 'Too Many Requests' })

@@ -20,6 +20,7 @@ import { getUserinfoClient } from '../../server/utils/api/userinfo-service'
 import { setDb } from '../../server/utils/db'
 import { setBlockStore } from '../../server/utils/resources/store'
 import { openTestDb, seedUserinfoEndpoint } from './api-fixtures'
+import { resetConfiguredLimits } from '../../server/utils/configured-limits'
 
 vi.mock('../../server/utils/auth/nitro', async () => {
   const { createError } = await import('h3')
@@ -112,6 +113,8 @@ beforeEach(() => {
 afterEach(() => {
   setBlockStore(undefined)
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
+  resetConfiguredLimits()
   vi.restoreAllMocks()
   db.close()
 })
@@ -346,6 +349,24 @@ describe('user routes', () => {
     expect(
       (await call('manager', 'POST', `/api/resources/${id}/bookings/${second.id}/cancel`)).status,
     ).toBe(200)
+  })
+
+  it('refuse a booking longer than NUXT_LIMITS_BOOKING_MAX_HOURS', async () => {
+    const id = await createRoom()
+    await call('admin', 'PUT', `/api/admin/resources/${id}/acl`, {
+      rules: [{ principalType: 'authenticated', right: 'book' }],
+    })
+    const body = slotBody()
+    const long = {
+      ...body,
+      endAt: new Date(Date.parse(body.startAt) + 30 * 3_600_000).toISOString(),
+    }
+    const refused = await call('alice', 'POST', `/api/resources/${id}/bookings`, long)
+    expect(refused.status).toBe(400)
+    expect(await refused.text()).toContain('too_long')
+    vi.stubEnv('NUXT_LIMITS_BOOKING_MAX_HOURS', '48')
+    resetConfiguredLimits()
+    expect((await call('alice', 'POST', `/api/resources/${id}/bookings`, long)).status).toBe(201)
   })
 
   it('need a signed-in caller', async () => {

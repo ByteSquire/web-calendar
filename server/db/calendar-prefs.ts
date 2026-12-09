@@ -4,8 +4,7 @@
 import type { Database } from 'better-sqlite3'
 import { conflict } from '../utils/api/errors'
 import type { CalendarPrefRow } from './types'
-
-export const MAX_PREFS_PER_USER = 500
+import { configuredLimit } from '../utils/configured-limits'
 
 export interface CalendarPrefEntry {
   ref: string
@@ -61,10 +60,10 @@ export function setCalendarPref(
           'SELECT COUNT(*) AS count FROM calendar_prefs WHERE user_id = ?',
         )
         .get(userId)!
-      if (count >= MAX_PREFS_PER_USER) {
+      if (count >= configuredLimit('calendarPrefsPerUser')) {
         throw conflict(
           'limit_reached',
-          `At most ${MAX_PREFS_PER_USER} calendar preferences are allowed per user`,
+          `At most ${configuredLimit('calendarPrefsPerUser')} calendar preferences are allowed per user`,
         )
       }
     }

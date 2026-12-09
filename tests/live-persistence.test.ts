@@ -198,6 +198,20 @@ describe('the calendar state with hooks', () => {
     ])
   })
 
+  it("saves the switch of a resource's calendar, so it is on again on the next visit", async () => {
+    const { api, clock, store } = setup()
+    store.calendars.value = [
+      ...store.calendars.value,
+      { id: 'res:5', name: 'Room 1', type: 'resource', color: '#123456', defaultVisible: false },
+    ]
+    store.setCalendarVisible('res:5', true)
+    clock.fire()
+    await flush()
+    expect(api.mock.calls).toEqual([
+      ['/api/calendar-prefs', { method: 'PUT', body: { ref: 'res:5', visible: true } }],
+    ])
+  })
+
   it('remembers the toggle as the calendar’s default so clearing a view restores it', () => {
     const { store } = setup()
     const [first, second] = store.calendars.value

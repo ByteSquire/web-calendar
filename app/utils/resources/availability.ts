@@ -34,13 +34,15 @@ export function apiIdOfResourceCalendar(id: string): number | null {
 
 /**
  * The resources as calendars of the sidebar. The colour is the viewer's (`/api/calendar-prefs`,
- * `res:<id>`) when they chose one, else the palette's by position, which is the resource's own.
+ * `res:<id>`) when they chose one, else the palette's by position, which is the resource's own. A
+ * resource starts switched off; once the viewer switched it, their choice is kept.
  */
 export function toResourceCalendars(
   list: readonly ApiResource[],
-  prefs: readonly Pick<ApiCalendarPref, 'ref' | 'color'>[] = [],
+  prefs: readonly (Pick<ApiCalendarPref, 'ref' | 'color'> & { visible?: boolean })[] = [],
 ): Calendar[] {
   const colors = new Map(prefs.map((pref) => [pref.ref, pref.color]))
+  const shown = new Map(prefs.map((pref) => [pref.ref, pref.visible]))
   return list.map((resource, index) => {
     const id = resourceCalendarId(resource.id)
     const ownColor = paletteColor(index)
@@ -50,7 +52,7 @@ export function toResourceCalendars(
       type: 'resource',
       color: normalizeHexColor(colors.get(id)) ?? ownColor,
       ownColor,
-      defaultVisible: false,
+      defaultVisible: shown.get(id) ?? false,
       resourceType: resource.type,
       readOnly: true,
     }

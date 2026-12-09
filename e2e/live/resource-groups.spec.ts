@@ -369,3 +369,27 @@ test('a booked event dragged to another time takes its booking along, pending ag
   expect(stored).toContain('X-WEB-CALENDAR-BOOKING-STATUS:pending')
   expect(stored).toContain(`DTSTART:${at('16')}`)
 })
+
+test("a resource's calendar stays switched on after a reload", async () => {
+  const room = () =>
+    alice
+      .getByRole('complementary', { name: 'Views and calendars' })
+      .getByRole('switch', { name: ROOM })
+  await alice.reload()
+  if (await room().isChecked()) {
+    await room().click()
+    await expect(room()).not.toBeChecked()
+    await alice.waitForResponse((r) => r.url().includes('/api/calendar-prefs') && r.ok())
+  }
+  const saved = alice.waitForResponse(
+    (r) => r.url().includes('/api/calendar-prefs') && r.request().method() === 'PUT' && r.ok(),
+  )
+  await room().click()
+  await saved
+  await alice.reload()
+  await expect(room()).toBeChecked()
+  // Its bookings show again without switching it on: the dragged one waits at its new time.
+  await expect(
+    alice.locator('[data-calendar-main] .app-evt-tentative', { hasText: 'Site visit' }),
+  ).not.toHaveCount(0)
+})

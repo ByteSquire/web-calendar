@@ -101,6 +101,16 @@ describe('calendar prefs in the database', () => {
     expect(listCalendarPrefs(db, alice)).toEqual([{ ref: WORK, color: null, visible: true }])
   })
 
+  it("starts a resource's pref switched off, so its colour does not switch it on", () => {
+    expect(setCalendarPref(db, alice, { ref: 'res:5', color: '#b91c1c' })).toEqual({
+      ref: 'res:5',
+      color: '#b91c1c',
+      visible: false,
+    })
+    expect(setCalendarPref(db, alice, { ref: 'res:5', visible: true }).visible).toBe(true)
+    expect(setCalendarPref(db, alice, { ref: 'res:5', color: null }).visible).toBe(true)
+  })
+
   it('creates a pref with the given values', () => {
     expect(setCalendarPref(db, alice, { ref: WORK, color: '#112233', visible: false })).toEqual({
       ref: WORK,

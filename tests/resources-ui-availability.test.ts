@@ -38,6 +38,13 @@ describe('resources as sidebar entries', () => {
     )
   })
 
+  it("keeps the viewer's switch of a resource", () => {
+    const shown = toResourceCalendars([room], [{ ref: 'res:5', color: null, visible: true }])
+    expect(shown[0]!.defaultVisible).toBe(true)
+    const off = toResourceCalendars([room], [{ ref: 'res:5', color: null, visible: false }])
+    expect(off[0]!.defaultVisible).toBe(false)
+  })
+
   it('builds a read-only resource calendar that starts hidden, and the resource that points at it', () => {
     const [calendar] = toResourceCalendars([room])
     expect(calendar).toMatchObject({

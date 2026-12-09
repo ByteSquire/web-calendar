@@ -491,7 +491,11 @@ status, blocked, mine`, and an event without a calendar counts as blocked. `GET
   confirmation); a cancelled or declined one frees the resource to be booked again. The marks get
   the server's status when the app writes the event anyway: on a save of the form, and after a
   cancellation from it (`app/utils/resources/event-booking.ts`, `useEventBooking`). Opening the
-  form writes nothing.
+  form writes nothing. A resource's calendar starts switched off; the viewer's switch is kept as a
+  preference (`res:<id>` in `/api/calendar-prefs`, as its colour), so a room switched on stays on
+  at the next visit. Up to 0.8.2 the switch was not saved, so after a reload the room showed none
+  of its bookings. A new preference of a resource starts switched off, so choosing its colour
+  does not switch it on (a row stored by 0.8.2 for a colour says switched on, and is taken so).
   **A booking follows its event.** When the app saves a new time for a booked event (the edit form,
   or a drag in the calendar), `POST .../bookings/:bookingId/move` gives the booking the new slot:
   checked as a new booking is (in the past, length, look-ahead, the booker's day), and pending

@@ -40,7 +40,9 @@ export function listCalendarPrefs(db: Database, userId: number): CalendarPrefEnt
 }
 
 /**
- * Creates the pref (visible, no color) or changes the given fields of the existing one. Throws a
+ * Creates the pref (visible, no color; a resource's `res:<id>` starts switched off, as its calendar
+ * does, so choosing its colour does not switch it on) or changes the given fields of the existing
+ * one. Throws a
  * 409 `limit_reached` when a new ref would be the 501st.
  */
 export function setCalendarPref(
@@ -79,7 +81,8 @@ export function setCalendarPref(
         CalendarPrefRow
       >(
         `INSERT INTO calendar_prefs (user_id, calendar_ref, color, visible)
-         VALUES (@userId, @ref, CASE WHEN @setColor THEN @color END, COALESCE(@visible, 1))
+         VALUES (@userId, @ref, CASE WHEN @setColor THEN @color END,
+                 COALESCE(@visible, CASE WHEN @ref GLOB 'res:*' THEN 0 ELSE 1 END))
          ON CONFLICT (user_id, calendar_ref) DO UPDATE SET
            color = CASE WHEN @setColor THEN @color ELSE color END,
            visible = COALESCE(@visible, visible)

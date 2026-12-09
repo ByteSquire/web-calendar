@@ -32,7 +32,10 @@ export function isPersistableRef(ref: string): boolean {
   return /^(?:dav|ics|ext):.+/s.test(ref) && ref.length <= 500
 }
 
-/** A calendar whose colour is kept: one of `isPersistableRef`, or a resource's (`res:<id>`). */
+/**
+ * A calendar whose colour and switch are kept: one of `isPersistableRef`, or a resource's
+ * (`res:<id>`).
+ */
 export function isColorRef(ref: string): boolean {
   return isPersistableRef(ref) || /^res:[1-9][0-9]{0,14}$/.test(ref)
 }
@@ -154,7 +157,8 @@ export function createLiveHooks(deps: LiveHooksDeps): LiveHooks {
     },
     onCalendarVisibility(calendarId, visible) {
       // Calendars that are not sources of the server (the mock data) have no preference to store.
-      if (isPersistableRef(calendarId)) visibility.schedule(calendarId, visible)
+      // A resource's switch is kept too, or its calendar would be off again on the next visit.
+      if (isColorRef(calendarId)) visibility.schedule(calendarId, visible)
     },
     async persistCategory(category) {
       const saved = await deps.api<ApiCategory>('/api/categories', {

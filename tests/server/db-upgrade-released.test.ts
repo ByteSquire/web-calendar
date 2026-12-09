@@ -148,6 +148,7 @@ describe('updating from v0.1.0 (001 to 008)', () => {
       '014_filter_modes.sql',
       '015_sidebar_hidden.sql',
       '016_resource_approval.sql',
+      '017_filter_recurring.sql',
     ])
     expect(result.backup).toBe(`${path}.pre-009.bak`)
     expectKept(before, db)
@@ -224,6 +225,7 @@ describe('updating from v0.2.0 (001 to 009)', () => {
       '014_filter_modes.sql',
       '015_sidebar_hidden.sql',
       '016_resource_approval.sql',
+      '017_filter_recurring.sql',
     ])
     expect(result.backup).toBe(`${path}.pre-010.bak`)
     expectKept(before, db)
@@ -246,6 +248,7 @@ describe('updating from v0.2.1 (001 to 012)', () => {
       '014_filter_modes.sql',
       '015_sidebar_hidden.sql',
       '016_resource_approval.sql',
+      '017_filter_recurring.sql',
     ])
     expect(result.backup).toBe(`${path}.pre-013.bak`)
     expectKept(before, db)
@@ -292,7 +295,12 @@ describe('updating from v0.3.0 (001 to 013)', () => {
 
     // A later release adds its migrations here, like the tests above.
     expect(upgradeDatabase(db, path, current())).toEqual({
-      applied: ['014_filter_modes.sql', '015_sidebar_hidden.sql', '016_resource_approval.sql'],
+      applied: [
+        '014_filter_modes.sql',
+        '015_sidebar_hidden.sql',
+        '016_resource_approval.sql',
+        '017_filter_recurring.sql',
+      ],
       backup: `${path}.pre-014.bak`,
     })
     expectKept(before, db)
@@ -330,7 +338,7 @@ describe('updating from v0.4.0 (001 to 014)', () => {
 
     // A later release adds its migrations here, like the tests above.
     expect(upgradeDatabase(db, path, current())).toEqual({
-      applied: ['015_sidebar_hidden.sql', '016_resource_approval.sql'],
+      applied: ['015_sidebar_hidden.sql', '016_resource_approval.sql', '017_filter_recurring.sql'],
       backup: `${path}.pre-015.bak`,
     })
     expectKept(before, db)
@@ -358,7 +366,7 @@ describe('updating from v0.4.0 (001 to 014)', () => {
 })
 
 describe('updating from v0.6.0 (001 to 015)', () => {
-  it('finds nothing to do, keeps every row, and the code reads the hidden sidebar items', () => {
+  it('adds the approval setting, keeps every row, and the code reads the hidden sidebar items', () => {
     leftBy('v0.1.0', 'v0.2.0', 'v0.2.1', 'v0.3.0', 'v0.4.0', 'v0.6.0')
     db = openDatabase(path)
     const before = snapshot(db)
@@ -366,7 +374,7 @@ describe('updating from v0.6.0 (001 to 015)', () => {
 
     // A later release adds its migrations here, like the tests above.
     expect(upgradeDatabase(db, path, current())).toEqual({
-      applied: ['016_resource_approval.sql'],
+      applied: ['016_resource_approval.sql', '017_filter_recurring.sql'],
       backup: `${path}.pre-016.bak`,
     })
     expectKept(before, db)
@@ -386,19 +394,33 @@ describe('updating from v0.6.0 (001 to 015)', () => {
 })
 
 describe('updating from v0.7.0 (001 to 016)', () => {
-  it('finds nothing to do, keeps every row, and the code reads whether bookings need approval', () => {
+  it('adds the repeating-events filter kind, keeps every row and filter, and reads the approval setting', () => {
     leftBy('v0.1.0', 'v0.2.0', 'v0.2.1', 'v0.3.0', 'v0.4.0', 'v0.6.0', 'v0.7.0')
     db = openDatabase(path)
     const before = snapshot(db)
     expect(appliedMigrations(db)).toHaveLength(15)
 
     // A later release adds its migrations here, like the tests above.
-    expect(upgradeDatabase(db, path, current())).toEqual({ applied: [], backup: null })
+    expect(upgradeDatabase(db, path, current())).toEqual({
+      applied: ['017_filter_recurring.sql'],
+      backup: `${path}.pre-017.bak`,
+    })
     expectKept(before, db)
     expectHealthy(db)
 
     // Room A books without approval, the Van keeps it
     expect(getResource(db, 1)!.requires_approval).toBe(0)
     expect(getResource(db, 2)!.requires_approval).toBe(1)
+
+    // the filters keep their ids, and the new kind can be stored after them
+    const before17 = listFilters(db, 1)
+    const added = createFilter(db, 1, {
+      name: 'Repeating',
+      kind: 'recurring',
+      value: 'recurring',
+      mode: 'hide',
+    })
+    expect(added.id).toBeGreaterThan(Math.max(...before17.map((filter) => filter.id)))
+    expect(listFilters(db, 1).at(-1)).toMatchObject({ kind: 'recurring', mode: 'hide' })
   })
 })

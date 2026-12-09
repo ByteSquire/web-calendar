@@ -45,7 +45,7 @@ export interface ApiSharedCalendar {
 export interface ApiFilter {
   id: number
   name: string
-  kind: 'text' | 'category' | 'status' | 'person'
+  kind: 'text' | 'category' | 'status' | 'person' | 'recurring'
   value: string
   /** Absent from a server older than migration 014; `filterMode` reads it as it was meant then. */
   mode?: 'only' | 'hide'

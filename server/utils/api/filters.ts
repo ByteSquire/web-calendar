@@ -1,5 +1,11 @@
 // Validation of the body of POST and PUT /api/filters.
-import { FILTER_KINDS, FILTER_MODES, FILTER_STATUSES, type FilterInput } from '../../db/filters'
+import {
+  FILTER_KINDS,
+  FILTER_MODES,
+  FILTER_STATUSES,
+  RECURRING_FILTER_VALUE,
+  type FilterInput,
+} from '../../db/filters'
 import { FieldErrors, finish, readChoice, readObject, readText, type Parsed } from './validation'
 
 export const MAX_FILTER_NAME_LENGTH = 80
@@ -44,7 +50,7 @@ function readPeople(text: string, errors: FieldErrors): string | undefined {
 
 /**
  * `{ name, kind, value, mode? }`; for the kind `status` the value is one of the iCal event statuses,
- * for `person` a JSON list of people (`readPeople`). Without a mode a status filter hides its status
+ * for `person` a JSON list of people (`readPeople`), for `recurring` always `recurring`. Without a mode a status filter hides its status
  * and the other kinds show only what they match, which is what filters did before they had a mode.
  */
 export function parseFilterInput(body: unknown): Parsed<FilterInput> {
@@ -58,6 +64,9 @@ export function parseFilterInput(body: unknown): Parsed<FilterInput> {
     readChoice(value, 'value', FILTER_STATUSES, errors)
   }
   if (kind === 'person' && value !== undefined) value = readPeople(value, errors)
+  if (kind === 'recurring' && value !== undefined) {
+    readChoice(value, 'value', [RECURRING_FILTER_VALUE], errors)
+  }
   const mode = readChoice(
     source.mode,
     'mode',

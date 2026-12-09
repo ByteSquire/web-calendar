@@ -28,7 +28,11 @@ export const FILTER_KINDS: readonly { value: FilterKind; label: string; icon: st
   { value: 'category', label: N_('Category'), icon: 'i-lucide-tag' },
   { value: 'status', label: N_('Status'), icon: 'i-lucide-circle-check' },
   { value: 'person', label: N_('Person'), icon: 'i-lucide-user' },
+  { value: 'recurring', label: N_('Repeating'), icon: 'i-lucide-repeat' },
 ]
+
+/** The one value of a repeating-events filter: it looks for nothing but that the event repeats. */
+export const RECURRING_FILTER_VALUE = 'recurring'
 
 export const FILTER_MODES: readonly { value: FilterMode; label: string }[] = [
   { value: 'only', label: N_('Show only matching events') },
@@ -132,6 +136,8 @@ export function filterMatches(
   if (filter.kind === 'person') {
     return personFilterMatches(filterPeople(filter.value), event, context)
   }
+  // Every occurrence of a series, a changed one included; a busy time says nothing about it.
+  if (filter.kind === 'recurring') return event.recurring === true && event.isBlocked !== true
   const needle = lower(filter.value)
   if (!needle) return false
   switch (filter.kind) {
@@ -213,6 +219,7 @@ export function filterValueLabel(filter: Pick<CalendarFilter, 'kind' | 'value'>)
     return tv(STATUS_LABELS[filter.value as EventStatus])
   }
   if (filter.kind === 'person') return filterPeople(filter.value).map(personLabel).join(', ')
+  if (filter.kind === 'recurring') return t('Repeating events')
   return filter.value.trim()
 }
 
@@ -245,6 +252,10 @@ export function describeFilter(draft: Pick<FilterDraft, 'kind' | 'value' | 'mode
       return hide
         ? t('Hides the events of {what}.', { what })
         : t('Shows only the events of {what}.', { what })
+    case 'recurring':
+      return hide
+        ? t('Hides every event of a repeating series.')
+        : t('Shows only the events of repeating series.')
   }
 }
 
@@ -283,6 +294,8 @@ export function checkFilterDraft(
     } else if (people.some((person) => person.length > FILTER_VALUE_MAX)) {
       problems.value = t('Use at most {count} characters.', { count: FILTER_VALUE_MAX })
     }
+  } else if (draft.kind === 'recurring') {
+    // Nothing to choose: the value is always the one (`cleanFilterDraft`, and the server checks).
   } else if (!value) {
     problems.value =
       draft.kind === 'category' ? t('Choose a category.') : t('Enter the text to look for.')
@@ -295,7 +308,11 @@ export function checkFilterDraft(
 /** The draft with its texts trimmed (a person filter's people each once), as it is saved. */
 export function cleanFilterDraft(draft: FilterDraft): FilterDraft {
   const value =
-    draft.kind === 'person' ? peopleValue(filterPeople(draft.value)) : draft.value.trim()
+    draft.kind === 'person'
+      ? peopleValue(filterPeople(draft.value))
+      : draft.kind === 'recurring'
+        ? RECURRING_FILTER_VALUE
+        : draft.value.trim()
   return { name: draft.name.trim(), kind: draft.kind, value, mode: draft.mode }
 }
 

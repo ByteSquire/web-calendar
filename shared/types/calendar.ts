@@ -86,7 +86,7 @@ export interface Category {
   shared?: boolean
 }
 
-export type FilterKind = 'text' | 'category' | 'status' | 'person'
+export type FilterKind = 'text' | 'category' | 'status' | 'person' | 'recurring'
 
 /** What a filter does with the events it matches: show only those, or hide them. */
 export type FilterMode = 'only' | 'hide'

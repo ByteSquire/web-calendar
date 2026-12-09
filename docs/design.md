@@ -238,8 +238,9 @@ erDiagram
 - **categories** — `id` (PK), `name`, `color`, `owner_id` (FK, nullable). Events
   carry categories through the iCal `CATEGORIES` property.
 - **filters** — `id` (PK), `owner_id` (FK), `name`, `kind` (`text` | `category` |
-  `status` | `person`), `value` (for `person` a JSON list of 1 to 20 people, each a name, an
-  address or `Name <address>`), `mode` (`only` | `hide`; migration 014, which gave the status
+  `status` | `person` | `recurring`; migration 017 added the last), `value` (for `person` a JSON
+  list of 1 to 20 people, each a name, an address or `Name <address>`; for `recurring` always
+  `recurring`), `mode` (`only` | `hide`; migration 014, which gave the status
   filters of before `hide` and the others `only`, what they did then). §9 "Filters" says what each
   kind matches.
 - **ical_subscriptions** — `id` (PK), `owner_id` (FK, nullable = shared), `name`,
@@ -1623,8 +1624,9 @@ Built on the **GroupOffice** baseline (FR-21…FR-25), mobile-friendly (FR-20).
   - _Filters (FR-5)_: a filter is the person's own (`/api/filters`) and is switched on and off in
     the list; a new one is on at once. Its row shows an icon of its kind. The plus and "Edit" in the
     row's `⋯` menu open the **filter dialog** (`FilterDialog.vue`, like the dialogs of an event and
-    of a resource): the name; "Filter by" Text, Category, Status or Person; what to look for (a
-    text; a category, chosen from the person's; a status; or people: as many as wanted, up to 20,
+    of a resource): the name; "Filter by" Text, Category, Status, Person or Repeating; what to look
+    for (a text; a category, chosen from the person's; a status; nothing for Repeating; or people:
+    as many as wanted, up to 20,
     chosen from a list of those the loaded events and calendars name, each with the address under
     the name and found by either, or typed as a name or an address; they show as tags with a cross
     each, `UInputMenu`; the form and its fields carry the attributes with which the common password
@@ -1638,6 +1640,8 @@ Built on the **GroupOffice** baseline (FR-21…FR-25), mobile-friendly (FR-20).
     or an empty value keeps the dialog open with the reason; a new filter is saved first and listed
     after, so a refusal is told in the dialog. What each kind matches (`app/utils/filters.ts`): a
     text the title, place or notes, without regard to case (never a busy time, which has no text);
+    repeating events every event of a series, a changed occurrence too (`CalendarEvent.recurring`,
+    which the iCal reader sets for every source; never a busy time, which says nothing about it);
     a category the events carrying it, by its name, so a name only events carry works too (a filter
     from before held the category's id, which still matches); a status the events with it; people
     the events whose ORGANIZER or creator is one of them: the same address, or a name or address

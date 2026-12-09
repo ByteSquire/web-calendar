@@ -97,7 +97,8 @@ out). Views appear at the **top of the sidebar**.
   area.
 - **FR-4** Within a view, each calendar is **visually distinguishable** (color,
   label).
-- **FR-5** Users can **filter** within a view (show/hide individual calendars).
+- **FR-5** Users can **filter** within a view (show/hide individual calendars), and keep
+  filters by text, category, status, person or whether an event repeats.
 - **FR-6** The **Split view** shows **every** calendar in the selected view in
   its **own horizontal band/row** (stacked), so multiple calendars are displayed
   **without overlapping** — the primary mechanism for readability with many

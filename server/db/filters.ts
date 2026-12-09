@@ -1,13 +1,22 @@
-// Saved filters (FR-5): a named text, category, status or person filter that belongs to one user.
+// Saved filters (FR-5): a named text, category, status, person or repeating-events filter that
+// belongs to one user.
 // `mode` says whether it shows only the events it matches or hides them.
 import type { Database } from 'better-sqlite3'
 import { conflict } from '../utils/api/errors'
 import type { FilterKind, FilterMode, FilterRow } from './types'
 
 export const MAX_FILTERS_PER_USER = 100
-export const FILTER_KINDS: readonly FilterKind[] = ['text', 'category', 'status', 'person']
+export const FILTER_KINDS: readonly FilterKind[] = [
+  'text',
+  'category',
+  'status',
+  'person',
+  'recurring',
+]
 export const FILTER_MODES: readonly FilterMode[] = ['only', 'hide']
 export const FILTER_STATUSES = ['confirmed', 'tentative', 'cancelled'] as const
+/** The one value of a `recurring` filter: it looks for nothing but that the event repeats. */
+export const RECURRING_FILTER_VALUE = 'recurring'
 
 export interface FilterEntry {
   id: number

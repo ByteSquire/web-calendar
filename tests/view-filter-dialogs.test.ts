@@ -125,6 +125,22 @@ describe('FilterDialog', () => {
     )
   })
 
+  it('makes a filter for repeating events, with nothing to choose but the mode', async () => {
+    const { saved } = await mountOpen(FilterDialog, { filter: null, filters: [] })
+    radioNamed('Repeating')!.click()
+    await vi.waitFor(() => expect(nameInput().value).toBe('Repeating events'))
+    expect(text(dialog())).toContain('Shows only the events of repeating series.')
+    expect(dialog()!.querySelectorAll('input:not([type="radio"])')).toHaveLength(1)
+    radioNamed('Hide matching events')!.click()
+    await vi.waitFor(() => expect(nameInput().value).toBe('Hide: Repeating events'))
+    buttonNamed('Add filter')!.click()
+    await vi.waitFor(() =>
+      expect(saved).toEqual([
+        { name: 'Hide: Repeating events', kind: 'recurring', value: 'recurring', mode: 'hide' },
+      ]),
+    )
+  })
+
   it('keeps password managers away from its form and its fields', async () => {
     await mountOpen(FilterDialog, { filter: null, filters: [] })
     radioNamed('Person')!.click()

@@ -1,6 +1,7 @@
 <!--
-  Adds a filter or changes one (FR-5): its name, what it looks at (a text, a category, a status or
-  people), what it looks for, and whether it shows only the matching events or hides them. People
+  Adds a filter or changes one (FR-5): its name, what it looks at (a text, a category, a status,
+  people, or whether events repeat), what it looks for (nothing to choose for repeating events),
+  and whether it shows only the matching events or hides them. People
   are chosen from a list of those the loaded events and calendars name, as many as wanted, or typed
   (a name or an address); they show as tags. A sentence under the fields says what the filter will
   do. Until the person types a name of their
@@ -111,6 +112,9 @@
           <p v-if="problems.value" class="text-sm text-error">{{ problems.value }}</p>
         </template>
 
+        <!-- Repeating events: nothing to choose; the sentence under the fields says what it does. -->
+        <template v-else-if="kind === 'recurring'" />
+
         <UFormField
           v-else
           :label="t('People')"
@@ -177,6 +181,7 @@ import {
   FILTER_NAME_MAX,
   FILTER_PEOPLE_MAX,
   FILTER_VALUE_MAX,
+  RECURRING_FILTER_VALUE,
   checkFilterDraft,
   describeFilter,
   filterPeople,
@@ -253,10 +258,16 @@ const kind = ref<FilterKind>('text')
 const mode = ref<FilterMode>('only')
 // One value per kind, so going to another kind and back keeps what was entered; the people of a
 // person filter are a list.
-const values = reactive<{ text: string; category: string; status: EventStatus | undefined }>({
+const values = reactive<{
+  text: string
+  category: string
+  status: EventStatus | undefined
+  recurring: string
+}>({
   text: '',
   category: '',
   status: 'cancelled',
+  recurring: RECURRING_FILTER_VALUE,
 })
 const people = ref<string[]>([])
 /** People typed in this dialog, offered in the list too, so that their tags show. */
@@ -354,6 +365,7 @@ watch(
     values.text = ''
     values.category = ''
     values.status = 'cancelled'
+    values.recurring = RECURRING_FILTER_VALUE
     people.value = []
     typedPeople.value = []
     submitted.value = false
@@ -370,7 +382,7 @@ watch(
     else if (filter.kind === 'status') {
       // A status the app does not know (an old row) leaves the choice empty: saving then asks for one.
       values.status = EVENT_STATUSES.find((item) => item === filter.value)
-    } else {
+    } else if (filter.kind !== 'recurring') {
       values[filter.kind] = filter.kind === 'category' ? categoryValue(filter.value) : filter.value
     }
     name.value = filter.name

@@ -155,9 +155,25 @@ describe('parseFilterInput', () => {
       { name: 'A', kind: 'person', value: JSON.stringify(['Sam\u0007']) },
       ['value[0]'],
     ],
+    [
+      'a repeating-events filter that looks for something',
+      { name: 'A', kind: 'recurring', value: 'weekly' },
+      ['value'],
+    ],
     ['everything wrong', { name: '', kind: 'x', value: '' }, ['name', 'kind', 'value']],
   ])('rejects %s', (_label, body, fields) => {
     expect(parsed(body)).toEqual(fields)
+  })
+
+  it('takes a repeating-events filter, which shows only what it matches unless told', () => {
+    expect(parsed({ name: 'A', kind: 'recurring', value: 'recurring' })).toMatchObject({
+      kind: 'recurring',
+      value: 'recurring',
+      mode: 'only',
+    })
+    expect(
+      parsed({ name: 'A', kind: 'recurring', value: 'recurring', mode: 'hide' }),
+    ).toMatchObject({ mode: 'hide' })
   })
 
   it('does not hold a free text value to the status list', () => {

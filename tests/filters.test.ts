@@ -109,6 +109,14 @@ describe('filterMatches', () => {
     expect(filterMatches(filter('person', 'alice'), event())).toBe(false)
   })
 
+  it('finds every event of a repeating series, a changed occurrence too, but no busy time', () => {
+    const repeating = filter('recurring', 'recurring')
+    expect(filterMatches(repeating, event({ recurring: true }))).toBe(true)
+    expect(filterMatches(repeating, event({ recurring: true, recurrenceId: 'x' }))).toBe(true)
+    expect(filterMatches(repeating, event())).toBe(false)
+    expect(filterMatches(repeating, event({ recurring: true, isBlocked: true }))).toBe(false)
+  })
+
   it('matches nothing with an empty value', () => {
     expect(filterMatches(filter('text', '  '), event())).toBe(false)
     expect(filterMatches(filter('person', ''), event(), context)).toBe(false)
@@ -166,6 +174,15 @@ describe('passesFilters', () => {
     expect(shown([filter('status', 'cancelled', 'hide')])).toEqual(['work', 'trip'])
   })
 
+  it('shows only the repeating events, or hides them', () => {
+    const weekly = event({ id: 'weekly', recurring: true })
+    const list = [work, weekly]
+    const pass = (filters: CalendarFilter[]) =>
+      list.filter((item) => passesFilters(item, filters, context)).map((item) => item.id)
+    expect(pass([filter('recurring', 'recurring')])).toEqual(['weekly'])
+    expect(pass([filter('recurring', 'recurring', 'hide')])).toEqual(['work'])
+  })
+
   it('takes either "show only" filter of one kind, and all kinds and hides together', () => {
     expect(shown([filter('category', 'Work'), filter('category', 'Travel')])).toEqual([
       'work',
@@ -212,6 +229,15 @@ describe('the texts of the dialog', () => {
     expect(describeFilter({ kind: 'status', value: 'tentative', mode: 'hide' })).toBe(
       'Hides the events with the status Tentative.',
     )
+    const repeating = { kind: 'recurring' as const, value: 'recurring' }
+    expect(describeFilter({ ...repeating, mode: 'only' })).toBe(
+      'Shows only the events of repeating series.',
+    )
+    expect(describeFilter({ ...repeating, mode: 'hide' })).toBe(
+      'Hides every event of a repeating series.',
+    )
+    expect(suggestedFilterName({ ...repeating, mode: 'only' })).toBe('Repeating events')
+    expect(suggestedFilterName({ ...repeating, mode: 'hide' })).toBe('Hide: Repeating events')
   })
 })
 
@@ -228,6 +254,10 @@ describe('checkFilterDraft', () => {
   it('accepts a complete draft', () => {
     expect(checkFilterDraft(draft(), existing)).toEqual({})
     expect(checkFilterDraft(draft({ kind: 'status', value: 'cancelled' }), existing)).toEqual({})
+    expect(checkFilterDraft(draft({ kind: 'recurring', value: 'recurring' }), existing)).toEqual({})
+    expect(cleanFilterDraft(draft({ kind: 'recurring', value: ' anything ' })).value).toBe(
+      'recurring',
+    )
   })
 
   it('wants a name that is not taken, ignoring case, except by the filter itself', () => {

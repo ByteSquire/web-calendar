@@ -366,6 +366,77 @@ describe('COUNT, UNTIL, RDATE, EXDATE', () => {
   })
 })
 
+describe('the rule and the next occurrence of each occurrence', () => {
+  const series = (extra: string[], dtstart = 'DTSTART:20261101T090000Z'): string =>
+    calendar(
+      vevent([dtstart, dtstart.replace('DTSTART', 'DTEND').replace('090000', '100000'), ...extra]),
+    )
+  const nexts = (ics: string, extra = {}) =>
+    read(ics, { displayTimeZone: 'UTC', ...extra }).events.map((e) => [e.start, e.nextStart])
+
+  it('carries the rule and links each occurrence to the following one', () => {
+    const { events } = read(series(['RRULE:FREQ=DAILY;COUNT=3']), { displayTimeZone: 'UTC' })
+    expect(events.map((e) => e.repeatRule)).toEqual([
+      'FREQ=DAILY;COUNT=3',
+      'FREQ=DAILY;COUNT=3',
+      'FREQ=DAILY;COUNT=3',
+    ])
+    // COUNT ends the series: the last occurrence has no next.
+    expect(nexts(series(['RRULE:FREQ=DAILY;COUNT=3']))).toEqual([
+      ['2026-11-01T09:00:00', '2026-11-02T09:00:00'],
+      ['2026-11-02T09:00:00', '2026-11-03T09:00:00'],
+      ['2026-11-03T09:00:00', undefined],
+    ])
+  })
+
+  it('finds the next occurrence after the range, past an EXDATE', () => {
+    const ics = series(['RRULE:FREQ=WEEKLY', 'EXDATE:20261108T090000Z'])
+    const only = range('2026-11-01T00:00:00Z', '2026-11-02T00:00:00Z')
+    expect(nexts(ics, { range: only })).toEqual([['2026-11-01T09:00:00', '2026-11-15T09:00:00']])
+  })
+
+  it('stops at UNTIL, and takes an RDATE after the range when it comes first', () => {
+    const only = range('2026-11-01T00:00:00Z', '2026-11-02T00:00:00Z')
+    const until = series(['RRULE:FREQ=WEEKLY;UNTIL=20261101T090000Z'])
+    expect(nexts(until, { range: only })).toEqual([['2026-11-01T09:00:00', undefined]])
+    const rdate = series(['RRULE:FREQ=MONTHLY', 'RDATE:20261120T090000Z'])
+    expect(nexts(rdate, { range: only })).toEqual([['2026-11-01T09:00:00', '2026-11-20T09:00:00']])
+  })
+
+  it('gives the next start in the display zone, across the change to winter time', () => {
+    const berlin = calendar(
+      vevent([
+        'DTSTART;TZID=Europe/Berlin:20261019T090000',
+        'DTEND;TZID=Europe/Berlin:20261019T100000',
+        'RRULE:FREQ=WEEKLY',
+      ]),
+    )
+    const week = range('2026-10-19T00:00:00Z', '2026-10-20T00:00:00Z')
+    expect(nexts(berlin, { range: week, displayTimeZone: 'Europe/Berlin' })).toEqual([
+      ['2026-10-19T09:00:00', '2026-10-26T09:00:00'],
+    ])
+    expect(nexts(berlin, { range: week, displayTimeZone: 'UTC' })).toEqual([
+      ['2026-10-19T07:00:00', '2026-10-26T08:00:00'],
+    ])
+  })
+
+  it('works for an all-day series', () => {
+    const yearly = calendar(
+      vevent(['DTSTART;VALUE=DATE:20261105', 'DTEND;VALUE=DATE:20261106', 'RRULE:FREQ=YEARLY']),
+    )
+    const day = range('2026-11-05T00:00:00Z', '2026-11-06T00:00:00Z')
+    expect(nexts(yearly, { range: day })).toEqual([['2026-11-05', '2027-11-05']])
+  })
+
+  it('gives a moved occurrence no rule and no next: it is not part of the expansion', () => {
+    const { events } = read(fixture('a-weekly.ics'), { displayTimeZone: 'UTC' })
+    const moved = events.find((e) => e.title.includes('moved'))!
+    expect(moved.recurring).toBe(true)
+    expect(moved.repeatRule).toBeUndefined()
+    expect(moved.nextStart).toBeUndefined()
+  })
+})
+
 describe('daylight saving edges inside a series', () => {
   for (const [label, vtimezone] of ZONE_SOURCES) {
     describe(label, () => {
@@ -620,7 +691,12 @@ describe('data the server already expanded (expandRecurrence: false)', () => {
     }
     const fromServer = read(fixture('server-expanded-a-weekly.ics'), { ...options, ...asServer })
     const local = read(fixture('a-weekly.ics'), options)
-    expect(fromServer.events).toEqual(local.events)
+    // Only the series knows its rule and the next occurrence: an expanded instance has neither.
+    const withoutSeries = local.events.map(
+      ({ repeatRule: _rule, nextStart: _next, ...rest }) => rest,
+    )
+    expect(fromServer.events).toEqual(withoutSeries)
+    expect(local.events.some((event) => event.repeatRule)).toBe(true)
   })
 
   it('reads the all-day instance with a date RECURRENCE-ID written without VALUE=DATE', () => {

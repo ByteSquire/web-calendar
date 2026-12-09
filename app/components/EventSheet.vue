@@ -1,7 +1,8 @@
 <!--
   Event details sheet: a bottom sheet on phones, a centered window (like "Add event") on desktop.
   Open while `selectedEventId` is set; closing (Escape, the close button, the backdrop) clears it.
-  Blocked events show "Busy" and the time only. On live data Edit and Delete open the dialogs of
+  A repeating event says so, with its rule in words and its next occurrence (design §7
+  "Recurrence"). Blocked events show "Busy" and the time only. On live data Edit and Delete open the dialogs of
   EventWriteDialogs (for events the viewer may change; otherwise the buttons are disabled and the
   reason is written next to them). In the demo they are visible buttons that say that editing
   arrives with the real calendar service.
@@ -34,6 +35,13 @@
                 time: shown.orgWhen.time,
               })
             }}
+          </p>
+        </EventDetailRow>
+
+        <EventDetailRow v-if="shown.repeat" icon="i-lucide-repeat" :label="t('Repeat')">
+          <p>{{ shown.repeat.rule }}</p>
+          <p v-if="shown.repeat.next" class="text-muted">
+            {{ t('Next: {when}', { when: shown.repeat.next }) }}
           </p>
         </EventDetailRow>
 
@@ -140,8 +148,15 @@ import { keepFocusOffControlsOnTouch, pickFocusTarget } from '~/utils/focus'
 import { makeScrollersFocusable } from '~/utils/scroll-a11y'
 import { eventWriteAccess } from '~/utils/writes/rules'
 
-const { selectedEvent, selectedEventId, selectEvent, calendarById, categoryById, resourceById } =
-  useCalendarState()
+const {
+  selectedEvent,
+  selectedEventId,
+  selectEvent,
+  calendarById,
+  categoryById,
+  resourceById,
+  events,
+} = useCalendarState()
 useBackDismiss(
   computed(() => selectedEvent.value !== null),
   () => selectEvent(null),
@@ -163,6 +178,7 @@ const details = computed(() =>
           calendarById: calendarById.value,
           categoryById: categoryById.value,
           resourceById: resourceById.value,
+          events: events.value,
         },
         { display: timeZone.value, org: orgTimeZone.value },
       )

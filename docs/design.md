@@ -823,6 +823,16 @@ and an **iCal reader**. Events are read **live** and no long-lived copy is kept.
   the year 180–250 ms. The query itself costs about the same for any range, because Radicale
   checks every event against it; a whole calendar without a time range took 0.35 s (2.1 MB), the
   basis of a later cache. `use_mtime_and_size_for_item_cache` gained 5–10 %.
+  Each occurrence the expansion makes carries the series' first `RRULE` as text (`repeatRule`)
+  and the start of the series' next occurrence (`nextStart`), in the display zone like `start`;
+  for the last one in the range the rules and RDATEs are run once more past it (EXDATEs and moved
+  slots skipped; none after COUNT, UNTIL or the occurrence limit). The event sheet shows them as a
+  "Repeat" row under "When": the rule in words for the frequency, interval, weekdays of a weekly
+  rule, COUNT and UNTIL ("Every week on Mon, Thu, 6 times"), else just "Repeating event", as half a
+  rule would mislead; and "Next: <date, time>". A moved occurrence (an override) is not part of the
+  expansion, so the sheet takes the earlier of `nextStart` and the loaded occurrences of the same
+  series, and an override shows the next only when a later occurrence is loaded. No new control:
+  one more row of the sheet; busy times show none of it.
 - **Time zones (FR-29, FR-32)** — two zones, and nothing else names one.
   - _Organization zone_: the server reads `TZ` (an IANA name, default `Europe/Berlin`; an
     invalid value stops the container at start) and serves it in `/api/config`

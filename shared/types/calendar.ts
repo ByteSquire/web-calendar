@@ -154,6 +154,13 @@ export interface CalendarEvent {
   recurrenceId?: string
   /** Part of a recurring series (also for single occurrences that were changed). */
   recurring?: boolean
+  /** The series' first RRULE as text (`FREQ=WEEKLY;BYDAY=MO;COUNT=6`); absent for a changed occurrence. */
+  repeatRule?: string
+  /**
+   * The start of the series' next occurrence after this one, as `start` is written (display-zone
+   * wall clock). Absent when there is none, for a changed occurrence, and when it is unknown.
+   */
+  nextStart?: string
   /** The names in the iCal `CATEGORIES`; `categoryIds` are resolved from them by the app. */
   categoryNames?: string[]
   /**

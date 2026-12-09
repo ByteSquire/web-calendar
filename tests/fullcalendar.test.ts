@@ -11,6 +11,8 @@ import {
 import {
   BUSY_TITLE,
   buildEventDetails,
+  describeRepeatRule,
+  nextOccurrenceStart,
   describeEventWhen,
   eventAssistiveLabel,
 } from '../app/utils/event-display'
@@ -634,6 +636,86 @@ describe('buildEventDetails', () => {
       location: null,
       description: null,
     })
+  })
+})
+
+describe('repeating events on the sheet', () => {
+  it.each([
+    ['FREQ=DAILY', 'Every day'],
+    ['FREQ=WEEKLY;INTERVAL=2', 'Every 2 weeks'],
+    ['FREQ=WEEKLY;BYDAY=TH,MO;WKST=MO', 'Every week on Mon, Thu'],
+    ['FREQ=MONTHLY;COUNT=6', 'Every month, 6 times'],
+    ['FREQ=YEARLY;COUNT=1', 'Every year, once'],
+    ['FREQ=WEEKLY;UNTIL=20271105T090000Z', 'Every week, until Fri, 5 Nov 2027'],
+    ['FREQ=YEARLY;UNTIL=20271105', 'Every year, until Fri, 5 Nov 2027'],
+  ])('puts %s into words', (rule, words) => {
+    expect(describeRepeatRule(rule)).toBe(words)
+  })
+
+  it.each([
+    ['no rule', undefined],
+    ['the last weekday of the month', 'FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1'],
+    ['the first Monday', 'FREQ=MONTHLY;BYDAY=1MO'],
+    ['days of the month', 'FREQ=MONTHLY;BYMONTHDAY=1,15'],
+    ['an unknown frequency', 'FREQ=HOURLY'],
+    ['a broken interval', 'FREQ=DAILY;INTERVAL=0'],
+  ])('says only "Repeating event" for %s, rather than half the rule', (_label, rule) => {
+    expect(describeRepeatRule(rule)).toBe('Repeating event')
+  })
+
+  const occurrence = (start: string, extra: Partial<CalendarEvent> = {}) =>
+    makeEvent({
+      id: `w|${start}`,
+      uid: 'w',
+      href: '/caldav/a/w.ics',
+      start,
+      end: start.replace('T09', 'T10'),
+      recurring: true,
+      recurrenceId: `${start}Z`,
+      repeatRule: 'FREQ=WEEKLY',
+      ...extra,
+    })
+
+  it("takes the reader's next occurrence, unless a moved one of the series comes earlier", () => {
+    const today = occurrence('2026-10-28T09:00:00', { nextStart: '2026-11-04T09:00:00' })
+    expect(nextOccurrenceStart(today)).toBe('2026-11-04T09:00:00')
+    const moved = occurrence('2026-11-02T14:00:00', { repeatRule: undefined })
+    const otherSeries = occurrence('2026-10-29T09:00:00', { uid: 'x' })
+    const earlier = occurrence('2026-10-21T09:00:00')
+    expect(nextOccurrenceStart(today, [earlier, otherSeries, moved])).toBe('2026-11-02T14:00:00')
+    // A moved occurrence itself knows no next from the reader: the loaded ones tell.
+    expect(nextOccurrenceStart({ ...moved, nextStart: undefined }, [today, moved])).toBeNull()
+    expect(
+      nextOccurrenceStart({ ...moved, nextStart: undefined }, [occurrence('2026-11-11T09:00:00')]),
+    ).toBe('2026-11-11T09:00:00')
+  })
+
+  it('shows the rule and the next occurrence of a repeating event, nothing for a single one', () => {
+    const maps = {
+      calendarById: new Map([[calendar().id, calendar()]]),
+      categoryById: new Map(),
+      resourceById: new Map(),
+    }
+    const today = occurrence('2026-10-28T09:00:00', {
+      repeatRule: 'FREQ=WEEKLY;BYDAY=WE',
+      nextStart: '2026-11-04T09:00:00',
+    })
+    expect(buildEventDetails(today, maps).repeat).toEqual({
+      rule: 'Every week on Wed',
+      next: 'Wed, 4 Nov 2026, 09:00',
+    })
+    const allDay = occurrence('2026-11-05', {
+      allDay: true,
+      end: '2026-11-06',
+      repeatRule: 'FREQ=YEARLY',
+      nextStart: '2027-11-05',
+    })
+    expect(buildEventDetails(allDay, maps).repeat).toEqual({
+      rule: 'Every year',
+      next: 'Fri, 5 Nov 2027',
+    })
+    expect(buildEventDetails(makeEvent(), maps).repeat).toBeNull()
+    expect(buildEventDetails({ ...today, isBlocked: true }, maps).repeat).toBeNull()
   })
 })
 

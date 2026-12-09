@@ -11,7 +11,7 @@ import type {
   ResourceType,
 } from '../../shared/types/calendar'
 import { monthShort, weekdayShort } from './date-names'
-import { N_, t, tv } from './i18n'
+import { N_, t, tc, tv } from './i18n'
 import { convertEventTimes } from './time-zone'
 
 /** Title shown instead of the real one when the details are hidden by access rules (FR-18). */
@@ -133,6 +133,94 @@ export interface EventDetailsLookups {
   calendarById: ReadonlyMap<string, Calendar>
   categoryById: ReadonlyMap<string, Category>
   resourceById: ReadonlyMap<string, CalendarResource>
+  /** The loaded events, for the next occurrence of a series that a moved occurrence comes before. */
+  events?: readonly CalendarEvent[]
+}
+
+const EVERY: Record<string, { one: string; many: string }> = {
+  DAILY: { one: N_('Every day'), many: N_('Every {count} days') },
+  WEEKLY: { one: N_('Every week'), many: N_('Every {count} weeks') },
+  MONTHLY: { one: N_('Every month'), many: N_('Every {count} months') },
+  YEARLY: { one: N_('Every year'), many: N_('Every {count} years') },
+}
+const WEEKDAY_CODES = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU']
+/** The rule parts `describeRepeatRule` puts into words; a rule with any other is not described. */
+const DESCRIBED_PARTS = new Set(['FREQ', 'INTERVAL', 'BYDAY', 'COUNT', 'UNTIL', 'WKST'])
+
+/**
+ * A repeat rule in words: "Every week on Mon, Thu", "Every 2 months, 6 times", "Every year, until
+ * Fri, 5 Nov 2027". Only the frequency, the interval, the weekdays of a weekly rule, COUNT and
+ * UNTIL are put into words; any other rule (the last weekday of the month, a list of days of the
+ * month) is "Repeating event", as a rule half told would mislead. The next date says the rest.
+ */
+export function describeRepeatRule(rule: string | undefined): string {
+  const fallback = t('Repeating event')
+  if (!rule) return fallback
+  const parts = new Map(
+    rule.split(';').flatMap((part) => {
+      const [key, value] = part.split('=')
+      return key && value !== undefined ? [[key.toUpperCase(), value.toUpperCase()] as const] : []
+    }),
+  )
+  const every = EVERY[parts.get('FREQ') ?? '']
+  if (!every || [...parts.keys()].some((key) => !DESCRIBED_PARTS.has(key))) return fallback
+  const interval = Number(parts.get('INTERVAL') ?? '1')
+  if (!Number.isInteger(interval) || interval < 1) return fallback
+  let text = interval === 1 ? tv(every.one) : tv(every.many, { count: interval })
+
+  const days = parts.get('BYDAY')
+  if (days !== undefined) {
+    const codes = days.split(',')
+    if (parts.get('FREQ') !== 'WEEKLY' || codes.some((code) => !WEEKDAY_CODES.includes(code))) {
+      return fallback
+    }
+    const names = WEEKDAY_CODES.filter((code) => codes.includes(code)).map((code) =>
+      weekdayShort(WEEKDAY_CODES.indexOf(code) + 1),
+    )
+    text = t('{rule} on {days}', { rule: text, days: names.join(', ') })
+  }
+
+  const count = parts.get('COUNT')
+  const until = parts.get('UNTIL')
+  if (count !== undefined) {
+    const times = Number(count)
+    if (!Number.isInteger(times) || times < 1) return fallback
+    text = tc('{rule}, once | {rule}, {count} times', times, { rule: text, count: times })
+  } else if (until !== undefined) {
+    const match = /^(\d{4})(\d{2})(\d{2})/.exec(until)
+    if (!match) return fallback
+    try {
+      const date = Temporal.PlainDate.from(`${match[1]}-${match[2]}-${match[3]}`)
+      text = t('{rule}, until {date}', { rule: text, date: formatEventDate(date) })
+    } catch {
+      return fallback
+    }
+  }
+  return text
+}
+
+/** `Wed, 4 Nov 2026, 09:00`, or the date alone for an all-day start (display-zone wall clock). */
+function formatStart(start: string): string {
+  const date = formatEventDate(Temporal.PlainDate.from(start.slice(0, 10)))
+  return start.length > 10 ? `${date}, ${start.slice(11, 16)}` : date
+}
+
+/**
+ * The start of the next occurrence of the event's series: the one the reader found, or a loaded
+ * occurrence of the same series that comes earlier (a moved one, which the reader's expansion does
+ * not know). Null when neither is known.
+ */
+export function nextOccurrenceStart(
+  event: Pick<CalendarEvent, 'calendarId' | 'uid' | 'href' | 'start' | 'nextStart'>,
+  events: readonly CalendarEvent[] = [],
+): string | null {
+  let next = event.nextStart ?? null
+  for (const other of events) {
+    if (other.calendarId !== event.calendarId || other.uid !== event.uid) continue
+    if (other.href !== event.href || other.isBlocked) continue
+    if (other.start > event.start && (next === null || other.start < next)) next = other.start
+  }
+  return next
 }
 
 export interface EventDetails {
@@ -158,6 +246,8 @@ export interface EventDetails {
   /** Who organizes the event: the name, else the e-mail address. */
   organizer: string | null
   resource: { name: string; type: ResourceType; location: string | null } | null
+  /** For an event of a repeating series: the rule in words and the next occurrence, if known. */
+  repeat: { rule: string; next: string | null } | null
   /** Name of the calendar that booked the resource, when known. */
   bookedBy: string | null
   description: string | null
@@ -206,6 +296,7 @@ export function buildEventDetails(
       resource: resource
         ? { name: resource.name, type: resource.type, location: resource.location ?? null }
         : null,
+      repeat: null,
       bookedBy: null,
       description: null,
       categories: [],
@@ -226,6 +317,15 @@ export function buildEventDetails(
     organizer: event.organizer?.name || event.organizer?.email || null,
     resource: resource
       ? { name: resource.name, type: resource.type, location: resource.location ?? null }
+      : null,
+    repeat: event.recurring
+      ? (() => {
+          const next = nextOccurrenceStart(event, lookups.events)
+          return {
+            rule: describeRepeatRule(event.repeatRule),
+            next: next ? formatStart(next) : null,
+          }
+        })()
       : null,
     bookedBy: bookedBy?.name ?? null,
     description: event.description || null,

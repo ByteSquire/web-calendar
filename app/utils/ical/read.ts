@@ -20,7 +20,7 @@ import {
   resolveDisplayTimeZone,
   resolveTimeZone,
 } from '../../../shared/utils/time-zone'
-import { RecurrenceError, ruleWalls } from './read-recur'
+import { RecurrenceError, ruleWalls, type RuleRun } from './read-recur'
 import type { ReadIssue, ReadOptions, ReadResult } from './read-types'
 import { parseBookingMarks, type BookingMarks, type ReadEvent } from './x-properties'
 import { zoneFromVtimezone } from './read-vtimezone'
@@ -69,6 +69,8 @@ interface Fields {
   creator?: EventPerson
   lastModified?: string
   bookingMarks?: BookingMarks
+  /** The first RRULE of a series master, as text. */
+  rule?: string
 }
 
 /** One occurrence in the display zone, with the instants used for range checks and ordering. */
@@ -354,6 +356,15 @@ function fieldsOf(vevent: ICAL.Component, reader: Reader, uid: string): Fields {
     )
     if (marks) fields.bookingMarks = marks
   }
+  const rrule = vevent.getFirstProperty('rrule')
+  if (rrule) {
+    try {
+      const value: unknown = rrule.getFirstValue()
+      if (value instanceof ICAL.Recur) fields.rule = value.toString()
+    } catch {
+      // A rule ical.js cannot parse is reported by the expansion; the event just has no rule text.
+    }
+  }
   const modified = vevent.getFirstProperty('last-modified')
   if (modified) {
     try {
@@ -396,6 +407,7 @@ function makeEvent(
   if (fields.lastModified !== undefined) event.lastModified = fields.lastModified
   if (fields.bookingMarks) event.bookingMarks = { ...fields.bookingMarks }
   if (recurrenceId !== undefined) event.recurrenceId = recurrenceId
+  if (recurrenceId !== undefined && fields.rule !== undefined) event.repeatRule = fields.rule
   return event
 }
 
@@ -470,7 +482,9 @@ function* multiValues(
 
 /**
  * The occurrences of a series master that touch the range (RRULE, RDATE, EXDATE; the slots of the
- * overrides are left out, the overrides themselves are read separately).
+ * overrides are left out, the overrides themselves are read separately). Each one knows the start
+ * of the series' next occurrence (`nextStart`), also when that lies after the range; a moved
+ * occurrence (an override) is not among them, so the event sheet also looks at the loaded events.
  */
 function expandSeries(
   master: ICAL.Component,
@@ -505,6 +519,12 @@ function expandSeries(
       candidates.set(instant, { wall, instant, length: candidateLength })
   }
   consider(startWall)
+  // The rules that could be evaluated and RDATEs after the window, to find the next occurrence
+  // after the last one in it; none when the series was cut off at the occurrence limit.
+  const runs: { run: RuleRun; keepsDay: boolean }[] = []
+  const laterRdates: { wall: number; length: Length }[] = []
+  let cutOff = false
+  const startDay = new Date(startWall).getUTCDate()
 
   for (const property of master.getAllProperties('rrule')) {
     let rule: unknown
@@ -536,7 +556,7 @@ function expandSeries(
         !['BYMONTHDAY', 'BYDAY', 'BYYEARDAY', 'BYWEEKNO'].some(
           (part) => rule.getComponent(part).length,
         )
-      const startDay = new Date(startWall).getUTCDate()
+      runs.push({ run, keepsDay })
       for (const wall of ruleWalls(run)) {
         if (wall > to) break
         if (keepsDay && new Date(wall).getUTCDate() !== startDay) continue
@@ -547,6 +567,7 @@ function expandSeries(
           continue
         }
         if (++looked > reader.maxOccurrences) {
+          cutOff = true
           report(
             reader,
             uid,
@@ -559,9 +580,14 @@ function expandSeries(
     } catch (error) {
       if (!(error instanceof RecurrenceError)) throw error
       report(reader, uid, `Recurrence rule not used: ${error.message}`)
+      runs.pop()
     }
   }
 
+  const considerRdate = (wall: number, rdateLength?: Length): void => {
+    if (wall > to) laterRdates.push({ wall, length: rdateLength ?? length })
+    else consider(wall, rdateLength)
+  }
   for (const { value, tzid } of multiValues(master, 'rdate')) {
     try {
       if (Array.isArray(value)) {
@@ -575,9 +601,9 @@ function expandSeries(
                 days: 0,
                 ms: instantOfStamp(stampOf(second, tzid, reader, uid)) - instantOfStamp(first),
               }
-        consider(rdateWall(first, start, zone), periodLength)
+        considerRdate(rdateWall(first, start, zone), periodLength)
       } else {
-        consider(rdateWall(stampOf(value, tzid, reader, uid), start, zone))
+        considerRdate(rdateWall(stampOf(value, tzid, reader, uid), start, zone))
       }
     } catch (error) {
       if (!(error instanceof ComponentError)) throw error
@@ -596,17 +622,60 @@ function expandSeries(
     }
   }
 
+  const instantOf = (wall: number) => (start.allDay ? wall : wallToInstant(wall, zone))
+  const kept = [...candidates.values()]
+    .filter((candidate) => !hasSlot(excluded, candidate.wall, candidate.instant, start.allDay))
+    .sort((a, b) => a.instant - b.instant)
+
+  /** The first occurrence after the window, from the rules and the later RDATEs; null for none. */
+  const firstAfterWindow = (): { wall: number; instant: number; length: Length } | null => {
+    const found: { best: { wall: number; instant: number; length: Length } | null } = {
+      best: null,
+    }
+    const offer = (wall: number, candidateLength: Length): void => {
+      const instant = instantOf(wall)
+      if (hasSlot(excluded, wall, instant, start.allDay)) return
+      if (!found.best || instant < found.best.instant) {
+        found.best = { wall, instant, length: candidateLength }
+      }
+    }
+    for (const later of laterRdates) offer(later.wall, later.length)
+    for (const { run, keepsDay } of runs) {
+      let passed = 0
+      try {
+        for (const wall of ruleWalls({ ...run, fromWall: to })) {
+          if (found.best && instantOf(wall) >= found.best.instant) break
+          const usable =
+            wall > to &&
+            !(keepsDay && new Date(wall).getUTCDate() !== startDay) &&
+            !hasSlot(excluded, wall, instantOf(wall), start.allDay)
+          if (usable) {
+            offer(wall, length)
+            break
+          }
+          if (++passed > MAX_SKIPPED_OCCURRENCES) break
+        }
+      } catch (error) {
+        // Reported by the expansion above already: the next occurrence is just unknown.
+        if (!(error instanceof RecurrenceError)) throw error
+      }
+    }
+    return found.best
+  }
+
   const occurrences: { event: ReadEvent; span: Span }[] = []
   let fields: Fields | null = null
-  for (const candidate of candidates.values()) {
-    if (hasSlot(excluded, candidate.wall, candidate.instant, start.allDay)) continue
+  for (const [index, candidate] of kept.entries()) {
     const span = spanAt(reader, start, candidate.wall, candidate.length)
     if (!overlaps(reader, span)) continue
     fields ??= fieldsOf(master, reader, uid)
     const recurrenceId = start.allDay
       ? formatWallDate(candidate.wall)
       : formatUtcInstant(candidate.instant)
-    occurrences.push({ event: makeEvent(reader, fields, span, recurrenceId), span })
+    const event = makeEvent(reader, fields, span, recurrenceId)
+    const following = kept[index + 1] ?? (cutOff ? null : firstAfterWindow())
+    if (following) event.nextStart = spanAt(reader, start, following.wall, following.length).start
+    occurrences.push({ event, span })
   }
   return occurrences
 }

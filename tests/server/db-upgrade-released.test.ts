@@ -93,7 +93,7 @@ function expectHealthy(database: Database.Database): void {
 }
 
 describe('the migrations that were released', () => {
-  it.each(['v0.1.0', 'v0.2.0', 'v0.2.1', 'v0.3.0', 'v0.4.0', 'v0.6.0', 'v0.7.0'])(
+  it.each(['v0.1.0', 'v0.2.0', 'v0.2.1', 'v0.3.0', 'v0.4.0', 'v0.6.0', 'v0.7.0', 'v0.8.0'])(
     'are unchanged: %s',
     (tag) => {
       // A migration that a database has applied is never edited (the runner goes by name and would not
@@ -118,6 +118,7 @@ describe('the migrations that were released', () => {
       'v0.4.0',
       'v0.6.0',
       'v0.7.0',
+      'v0.8.0',
     )) {
       expect(names).toContain(migration.name)
     }
@@ -422,5 +423,28 @@ describe('updating from v0.7.0 (001 to 016)', () => {
     })
     expect(added.id).toBeGreaterThan(Math.max(...before17.map((filter) => filter.id)))
     expect(listFilters(db, 1).at(-1)).toMatchObject({ kind: 'recurring', mode: 'hide' })
+  })
+})
+
+describe('updating from v0.8.0 (001 to 017)', () => {
+  it('finds nothing to do, keeps every row, and the code reads the repeating-events filter', () => {
+    leftBy('v0.1.0', 'v0.2.0', 'v0.2.1', 'v0.3.0', 'v0.4.0', 'v0.6.0', 'v0.7.0', 'v0.8.0')
+    db = openDatabase(path)
+    const before = snapshot(db)
+    expect(appliedMigrations(db)).toHaveLength(16)
+
+    // A later release adds its migrations here, like the tests above.
+    expect(upgradeDatabase(db, path, current())).toEqual({ applied: [], backup: null })
+    expectKept(before, db)
+    expectHealthy(db)
+
+    // alice hides her repeating events
+    expect(listFilters(db, 1).find((filter) => filter.id === 4)).toEqual({
+      id: 4,
+      name: 'Hide: Repeating events',
+      kind: 'recurring',
+      value: 'recurring',
+      mode: 'hide',
+    })
   })
 })

@@ -18,6 +18,8 @@ import { createLiveLoader, DEFAULT_CALENDAR_NAME, type LiveDeps } from '../app/u
 import { emptySeed } from '../app/utils/live/seed'
 import { createLiveStatusState } from '../app/utils/live/status'
 import { calendar as ics, fixture, vevent } from './ical-read-helpers'
+import type { ApiResource } from '../app/utils/resources/types'
+import type { AvailabilityResponse } from '../shared/types/resources-api'
 
 // The loader with fakes for everything outside it: the CalDAV client and reader, the API, the
 // subscriptions' fetch and the timers.
@@ -114,6 +116,8 @@ interface Setup {
   collections?: DavCalendar[]
   /** Paths whose request fails. */
   failing?: Record<string, unknown>
+  /** The resources the viewer may read, and the availability every request for them answers. */
+  resources?: { list: ApiResource[]; availability: Omit<AvailabilityResponse, 'from' | 'to'> }
 }
 
 function harness(setup: Setup = {}) {
@@ -180,9 +184,15 @@ function harness(setup: Setup = {}) {
         return { subscriptions: data.subscriptions }
       case '/api/shared-calendars':
         return { calendars: data.shared }
-      default:
-        throw new Error(`unexpected request ${path}`)
+      case '/api/resources':
+        if (setup.resources) return { resources: setup.resources.list }
+        break
     }
+    if (setup.resources && path.startsWith('/api/resources/availability?')) {
+      const query = new URLSearchParams(path.slice(path.indexOf('?') + 1))
+      return { from: query.get('from'), to: query.get('to'), ...setup.resources.availability }
+    }
+    throw new Error(`unexpected request ${path}`)
   })
 
   const listCalendars = vi.fn(async () => {
@@ -237,6 +247,7 @@ function harness(setup: Setup = {}) {
     notifyProblems,
     timers,
     now: () => 1_700_000_000_000,
+    ...(setup.resources ? { resources: {} } : {}),
   }
   const loader = createLiveLoader(deps)
   return {
@@ -1039,5 +1050,76 @@ describe('reading a range for search', () => {
     h.read.mockClear()
     expect(await h.loader.readRange(october)).toEqual({ events: [], failed: [] })
     expect(h.read).not.toHaveBeenCalled()
+  })
+})
+
+describe('titles and descriptions of booked events in calendars that are not shown', () => {
+  const room: ApiResource = {
+    id: 5,
+    name: 'Room',
+    type: 'room',
+    location: null,
+    capacity: null,
+    description: null,
+    active: true,
+    right: 'book',
+  }
+  const entry = (bookingId: number, eventUid: string, path: string) => ({
+    bookingId,
+    start: '2026-10-28T09:00:00.000Z',
+    end: '2026-10-28T10:00:00.000Z',
+    status: 'approved' as const,
+    blocked: false,
+    mine: false,
+    requesterName: 'Bob',
+    eventUid,
+    eventCalendar: { id: null, path },
+  })
+  const setup = (entries: ReturnType<typeof entry>[]) =>
+    harness({
+      prefs: [
+        { ref: idA, color: null, visible: true },
+        { ref: idB, color: null, visible: false },
+      ],
+      resources: { list: [room], availability: { resources: [{ resourceId: 5, entries }] } },
+    })
+  /** Starts the loader and shows the resource, as a click in the sidebar does. */
+  async function start(h: ReturnType<typeof harness>) {
+    await h.loader.start()
+    h.store.visibleCalendarIds.value = [...h.store.visibleCalendarIds.value, 'res:5']
+    await settle()
+    await h.timers.fire()
+  }
+  const booked = (h: ReturnType<typeof harness>) =>
+    h.store.events.value.filter((event) => event.calendarId === 'res:5').map((e) => e.title)
+
+  it('reads the hidden calendar for the title, and shows none of its events', async () => {
+    const h = setup([entry(1, 'one', '/u/a/'), entry(2, 'two', '/u/b/')])
+    h.data.objects.set(B, [
+      object(`${B}two.ics`, 'two', 'Beta meeting', ['DESCRIPTION:Bring the plans']),
+    ])
+    await start(h)
+    expect(booked(h).sort()).toEqual(['Alpha meeting', 'Beta meeting'])
+    const alpha = h.store.events.value.find((event) => event.id === 'avail:1')
+    expect(alpha?.organizer).toEqual({ name: 'Bob' })
+    const beta = h.store.events.value.find((event) => event.id === 'avail:2')
+    expect(beta?.description).toBe('Bring the plans')
+    expect(beta?.organizer).toEqual({ name: 'Bob' })
+    expect(h.store.events.value.some((event) => event.calendarId === idB)).toBe(false)
+    expect(h.readUrls()).toContainEqual([B])
+  })
+
+  it('reads nothing more when every title is known', async () => {
+    const h = setup([entry(1, 'one', '/u/a/')])
+    await start(h)
+    expect(booked(h)).toEqual(['Alpha meeting'])
+    expect(h.readUrls().flat()).not.toContain(B)
+  })
+
+  it('keeps "Booked" when the hidden calendar cannot be read', async () => {
+    const h = setup([entry(2, 'two', '/u/b/')])
+    h.data.objects.set(B, new DavError('forbidden', 'no'))
+    await start(h)
+    expect(booked(h)).toEqual(['Booked'])
   })
 })

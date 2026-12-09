@@ -34,6 +34,8 @@ import type { CalendarState, DateRange } from '../calendar-state'
 import {
   availabilityRanges,
   availabilityToEvents,
+  calendarsForMissingTitles,
+  type BookedEventText,
   apiIdOfResourceCalendar,
   resourceCalendarId,
   isResourceCalendarId,
@@ -266,6 +268,11 @@ export function createLiveLoader(deps: LiveDeps): LiveLoader {
   /** The newest availability answers (one per piece of the range), kept to match titles later. */
   let availability: AvailabilityResponse[] = []
   let availabilityToken = 0
+  /**
+   * Titles and descriptions of booked events in calendars that are not shown, by UID, read only for
+   * the bookings (`fillMissingTitles`); none of these events is shown.
+   */
+  let hiddenEvents = new Map<string, BookedEventText>()
   const externalTrack = deps.external
     ? createExternalTrack({
         source: deps.external,
@@ -492,17 +499,25 @@ export function createLiveLoader(deps: LiveDeps): LiveLoader {
 
   // ---- availability of the resources ----
 
-  /** Puts the availability entries into the events, with the titles of events the browser has. */
+  /** What a booking entry shows of an event the browser read. */
+  function bookedText(event: CalendarEvent): BookedEventText {
+    return event.description
+      ? { title: event.title, description: event.description }
+      : { title: event.title }
+  }
+
+  /** Puts the availability entries into the events, with the texts of events the browser has. */
   function applyAvailability() {
     const own = store.events.value.filter((event) => !isResourceCalendarId(event.calendarId))
-    const titles = new Map<string, string>()
+    const texts = new Map<string, BookedEventText>()
     for (const event of own)
-      if (!event.isBlocked && !titles.has(event.uid)) titles.set(event.uid, event.title)
+      if (!event.isBlocked && !texts.has(event.uid)) texts.set(event.uid, bookedText(event))
+    for (const [uid, text] of hiddenEvents) if (!texts.has(uid)) texts.set(uid, text)
     const names = new Map(store.calendars.value.map((calendar) => [calendar.id, calendar.name]))
     const entries = availability.flatMap((answer) =>
       availabilityToEvents(answer, {
         displayTimeZone: deps.displayTimeZone(),
-        titleOf: (uid) => titles.get(uid),
+        eventOf: (uid) => texts.get(uid),
         resourceName: (id) => names.get(resourceCalendarId(id)),
       }),
     )
@@ -554,9 +569,39 @@ export function createLiveLoader(deps: LiveDeps): LiveLoader {
       if (ok.length === 0) return
       availability = ok
       applyAvailability()
+      await fillMissingTitles(token)
     } finally {
       endWork()
     }
+  }
+
+  /**
+   * The titles of booked events whose calendars are not shown: those calendars are read for the
+   * range, the titles kept, and the events themselves dropped. A calendar that cannot be read
+   * leaves its bookings titled "Booked", as before.
+   */
+  async function fillMissingTitles(token: number): Promise<void> {
+    const loaded = new Set(visibleLoadable().map((calendar) => calendar.id))
+    const known = new Set<string>()
+    for (const event of store.events.value)
+      if (!isResourceCalendarId(event.calendarId) && !event.isBlocked) known.add(event.uid)
+    const calendars = calendarsForMissingTitles(availability, store.calendars.value, loaded, known)
+    if (calendars.length === 0) return
+    const context: ReadContext = {
+      displayTimeZone: deps.displayTimeZone(),
+      orgTimeZone: deps.orgTimeZone(),
+      range: loadRange(store.visibleRange.value, deps.displayTimeZone()),
+    }
+    const outcomes = await readCaldav(calendars, context.range, false)
+    if (disposed || token !== availabilityToken) return
+    const texts = new Map<string, BookedEventText>()
+    for (const outcome of outcomes) {
+      for (const event of readCalendarEvents(outcome, context).events) {
+        if (!event.isBlocked && !texts.has(event.uid)) texts.set(event.uid, bookedText(event))
+      }
+    }
+    hiddenEvents = texts
+    applyAvailability()
   }
 
   /**

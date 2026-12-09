@@ -8,6 +8,6 @@ import { getResourceFor } from '../../utils/resources/service'
 
 export default defineApiHandler(async (event, { db, user }) => {
   const id = parseId(getRouterParam(event, 'id'))
-  const { resource, right } = found(getResourceFor(db, await actorOf(event, user), id))
+  const { resource, right } = found(getResourceFor(db, await actorOf(event, db, user), id))
   return resourceDto(resource, right)
 })

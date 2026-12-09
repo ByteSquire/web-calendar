@@ -10,5 +10,5 @@ export default defineApiHandler(async (event, { db, user }) => {
   const errors = new FieldErrors()
   const since = readInstantParam(getQuery(event).since, 'since', errors)
   const valid = expectValid(finish(errors, () => since!))
-  return listBookingUpdates(db, await actorOf(event, user), valid)
+  return listBookingUpdates(db, await actorOf(event, db, user), valid)
 })

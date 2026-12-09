@@ -128,6 +128,7 @@ describe('listAvailability', () => {
       mine: false,
       requesterName: 'owner Name',
       eventUid: 'meeting',
+      eventCalendar: { id: calendarId, path: workPath() },
     })
   })
 
@@ -149,7 +150,13 @@ describe('listAvailability', () => {
       uid: 'meeting',
     })
     const [entry] = (await listAvailability(db, bob, RANGE)).resources[0]?.entries ?? []
-    expect(entry).toMatchObject({ blocked: false, mine: false, eventUid: 'meeting' })
+    // The calendar itself, not alice's share of it: bob finds it under his own share.
+    expect(entry).toMatchObject({
+      blocked: false,
+      mine: false,
+      eventUid: 'meeting',
+      eventCalendar: { id: calendarId, path: workPath() },
+    })
   })
 
   it('blocks a share booking for someone who cannot read that calendar', async () => {
@@ -188,6 +195,7 @@ describe('listAvailability', () => {
       status: 'pending',
       eventUid: 'mine',
       requesterName: 'bob Name',
+      eventCalendar: { id: null, path: `/${bob.sub}/not-discovered/` },
     })
   })
 

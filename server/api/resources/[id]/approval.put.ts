@@ -13,7 +13,12 @@ export default defineApiHandler(async (event, { db, user }) => {
   const id = parseId(getRouterParam(event, 'id'))
   const requiresApproval = expectValid(parseApprovalInput(await readBody(event)))
   const { resource, approved } = unwrap(
-    await setResourceApproval(depsOf(event, db), await actorOf(event, user), id, requiresApproval),
+    await setResourceApproval(
+      depsOf(event, db),
+      await actorOf(event, db, user),
+      id,
+      requiresApproval,
+    ),
   )
   return {
     resource: resourceDto(resource, 'manage'),

@@ -12,7 +12,7 @@ export default defineApiHandler(async (event, { db, user }) => {
   takeBookingToken(event, user.sub)
   const input = expectValid(parseBookingInput(await readBody(event), id))
   const { booking } = unwrap(
-    await requestBooking(depsOf(event, db), await actorOf(event, user), input),
+    await requestBooking(depsOf(event, db), await actorOf(event, db, user), input),
   )
   setResponseStatus(event, 201)
   return bookingDto(db, booking, false)

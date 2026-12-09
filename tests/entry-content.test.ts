@@ -8,9 +8,15 @@ import {
   splitLabelContent,
 } from '../app/utils/entry-content'
 
-function entry(extendedProps: Record<string, unknown>, timeText = '09:00–09:15') {
+function entry(
+  extendedProps: Record<string, unknown>,
+  timeText = '09:00–09:15',
+  view = { type: 'dayGridMonth' },
+  allDay = false,
+) {
   return {
-    event: { title: 'Standup', extendedProps },
+    event: { title: 'Standup', extendedProps, allDay },
+    view,
     timeText,
     timeClass: 'time',
     titleClass: 'title',
@@ -58,6 +64,19 @@ describe('calendarEntryContent', () => {
         '<span class="app-evt-organizer" aria-hidden="true" title="Sam">Sam</span>' +
         '<span class="sr-only">Standup, organized by Sam</span>',
     )
+  })
+
+  it('marks the organizer of a card in the day and week grids for the bottom right', () => {
+    const props = { kind: 'confirmed', label: 'Standup', organizer: 'Sam' }
+    const organizerOf = (view: string, allDay = false) =>
+      calendarEntryContent(entry(props, '09:00–09:15', { type: view }, allDay), false)
+        .domNodes.map((node) => (node as HTMLElement).className)
+        .find((name) => name.startsWith('app-evt-organizer'))
+    expect(organizerOf('timeGridWeek')).toBe('app-evt-organizer app-evt-organizer-timed')
+    expect(organizerOf('timeGrid5Day')).toBe('app-evt-organizer app-evt-organizer-timed')
+    // The all-day row and the month have one-line entries: top right, as before.
+    expect(organizerOf('timeGridDay', true)).toBe('app-evt-organizer')
+    expect(organizerOf('dayGridMonth')).toBe('app-evt-organizer')
   })
 
   it('keeps only the label in the year overview, where an entry is a dot', () => {

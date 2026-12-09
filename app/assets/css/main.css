@@ -291,12 +291,19 @@
   vertical-align: -0.0625rem;
 }
 
-/* Who organizes an entry, at the card's top right (entry-content.ts). Cards in a week on a phone
- * are a few letters wide: the name shows only on a card of at least 10rem, so it never pushes the
- * time and title out. It sits on the entry's own fill and colour and is cut off with an ellipsis;
- * the entry's label and its sheet always name the organizer. */
+/* Who organizes an entry (entry-content.ts): at the top right of a one-line entry, which shows it
+ * only from 10rem wide so it never pushes the time and title out; at the bottom right of a card in
+ * the day and week grids, which has room under its title: there it shows from 2.5rem wide once the
+ * card is 2.5rem tall, so parallel events narrowed side by side keep it. It sits
+ * on the entry's own fill and colour and is cut off with an ellipsis; the entry's label and its
+ * sheet always name the organizer. A card of the grids is a size container: its height comes from
+ * its times, never from its content. */
 .calendar-main .app-evt {
   container-type: inline-size;
+}
+
+.calendar-main .app-evt:has(.app-evt-organizer-timed) {
+  container-type: size;
 }
 
 .app-evt-organizer {
@@ -330,6 +337,33 @@
     font-size: 0.75rem;
     color: var(--ui-text-muted);
     background-color: transparent;
+  }
+}
+
+@container (min-width: 10rem) or ((min-width: 2.5rem) and (min-height: 2.5rem)) {
+  .app-evt-organizer.app-evt-organizer-timed {
+    display: block;
+    position: absolute;
+    top: auto;
+    bottom: 1px;
+    inset-inline-end: 2px;
+    max-width: calc(100% - 4px);
+    padding-inline: 0.25rem;
+    border-radius: 0.25rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    color: var(--fc-event-contrast-color);
+    background-color: var(--fc-event-color);
+  }
+}
+
+/* A wide card keeps room for its title beside the name. */
+@container (min-width: 10rem) {
+  .app-evt-organizer.app-evt-organizer-timed {
+    max-width: 45%;
   }
 }
 

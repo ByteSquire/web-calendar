@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
+import type { Calendar } from '../shared/types/calendar'
 import type { AvailabilityResponse } from '../shared/types/resources-api'
 import {
   apiIdOfResourceCalendar,
   availabilityRanges,
   availabilityToEvents,
   BUSY_PENDING_TITLE,
+  calendarsForMissingTitles,
   isResourceCalendarId,
   toCalendarResources,
   toResourceCalendars,
@@ -147,7 +149,7 @@ describe('availabilityToEvents', () => {
   }
   const events = availabilityToEvents(response, {
     displayTimeZone: ZONE,
-    titleOf: (uid) => (uid === 'known' ? 'Design workshop' : undefined),
+    eventOf: (uid) => (uid === 'known' ? { title: 'Design workshop' } : undefined),
   })
 
   it('shows an approved blocked entry as the hatched Busy entry, without details', () => {
@@ -171,20 +173,44 @@ describe('availabilityToEvents', () => {
   it('names the resource of a pending blocked entry when it is known, never who booked it', () => {
     const named = availabilityToEvents(response, {
       displayTimeZone: ZONE,
-      titleOf: () => undefined,
+      eventOf: () => undefined,
       resourceName: (id) => (id === 5 ? 'Van' : undefined),
     })
     expect(named[1]).toMatchObject({ title: 'Busy (Van, pending)', status: 'tentative' })
     expect(named[1]).not.toHaveProperty('description')
   })
 
-  it('names the requester and uses the title of an event the browser has', () => {
+  it('shows the requester as the organizer and uses the title of an event the browser has', () => {
     expect(events[2]).toMatchObject({
       title: 'Design workshop',
-      description: 'Booked by Bob',
+      organizer: { name: 'Bob' },
       status: 'confirmed',
     })
-    expect(events[3]).toMatchObject({ title: 'Booked by Carol', status: 'tentative' })
+    expect(events[2]).not.toHaveProperty('description')
+    expect(events[3]).toMatchObject({
+      title: 'Booked',
+      organizer: { name: 'Carol' },
+      status: 'tentative',
+    })
+  })
+
+  it('names no organizer on a blocked entry', () => {
+    expect(events[0]).not.toHaveProperty('organizer')
+    expect(events[1]).not.toHaveProperty('organizer')
+  })
+
+  it("takes the event's description, trimmed", () => {
+    const described = availabilityToEvents(response, {
+      displayTimeZone: ZONE,
+      eventOf: (uid) =>
+        uid === 'known'
+          ? { title: 'Design workshop', description: ' Bring the plans. \n' }
+          : undefined,
+    })
+    expect(described[2]).toMatchObject({
+      title: 'Design workshop',
+      description: 'Bring the plans.',
+    })
   })
 
   it('points every entry at its resource', () => {
@@ -209,5 +235,64 @@ describe('slots', () => {
 
   it('goes back to wall clock', () => {
     expect(wallClockOf('2026-11-05T08:00:00.000Z', ZONE)).toBe('2026-11-05T09:00:00')
+  })
+})
+
+describe('calendarsForMissingTitles', () => {
+  const cal = (href: string, extra: Partial<Calendar> = {}): Calendar => ({
+    id: `dav:${href}`,
+    name: href,
+    type: 'caldav',
+    color: '#000000',
+    defaultVisible: true,
+    href,
+    ...extra,
+  })
+  const own = cal('/caldav/me/work/')
+  const share = cal('/caldav/me/shared-12/')
+  const busyOnly = cal('/caldav/me/shared-13/', { freeBusyOnly: true })
+  const answer = (
+    entries: { uid?: string; blocked?: boolean; id?: number | null; path?: string }[],
+  ): AvailabilityResponse => ({
+    from: 'f',
+    to: 't',
+    resources: [
+      {
+        resourceId: 5,
+        entries: entries.map((entry, index) => ({
+          bookingId: index + 1,
+          start: 's',
+          end: 'e',
+          status: 'approved',
+          blocked: entry.blocked ?? false,
+          mine: false,
+          ...(entry.uid ? { eventUid: entry.uid } : {}),
+          ...(entry.path ? { eventCalendar: { id: entry.id ?? null, path: entry.path } } : {}),
+        })),
+      },
+    ],
+  })
+  const all = [own, share, busyOnly]
+
+  it('finds an own calendar by its path and a share by its id', () => {
+    const answers = [
+      answer([
+        { uid: 'a', path: '/me/work/' },
+        { uid: 'b', id: 12, path: '/owner/team/' },
+      ]),
+    ]
+    expect(calendarsForMissingTitles(answers, all, new Set(), new Set())).toEqual([own, share])
+  })
+
+  it('skips known titles, loaded calendars, blocked entries and busy-times-only shares', () => {
+    const answers = [
+      answer([
+        { uid: 'a', path: '/me/work/' },
+        { uid: 'b', id: 12, path: '/owner/team/' },
+        { uid: 'c', id: 13, path: '/owner/busy/' },
+        { blocked: true },
+      ]),
+    ]
+    expect(calendarsForMissingTitles(answers, all, new Set([share.id]), new Set(['a']))).toEqual([])
   })
 })

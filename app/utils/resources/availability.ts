@@ -11,6 +11,7 @@ import {
 import { BUSY_TITLE } from '../event-display'
 import { N_, t, tv } from '../i18n'
 import type { ApiCalendarPref } from '../live/api-types'
+import { isExternalRef, serverCalendarOf } from '../live/calendars'
 import { normalizeHexColor, paletteColor } from '../live/palette'
 import { wallClockOf } from './slot'
 import type { ApiResource } from './types'
@@ -91,10 +92,16 @@ export function availabilityRanges(
   return pieces
 }
 
+/** What a booking entry shows of its event. */
+export interface BookedEventText {
+  title: string
+  description?: string
+}
+
 export interface AvailabilityContext {
   displayTimeZone: string
-  /** The title of an event the browser has already loaded, by its UID. */
-  titleOf: (eventUid: string) => string | undefined
+  /** The title and description of an event the browser has already loaded, by its UID. */
+  eventOf: (eventUid: string) => BookedEventText | undefined
   /** The name of a resource the viewer has, by its API id, for `Busy (Car A, pending)`. */
   resourceName?: (resourceId: number) => string | undefined
 }
@@ -105,14 +112,18 @@ function pendingBusyTitle(name: string | undefined): string {
   return name ? t('Busy ({name}, pending)', { name }) : tv(BUSY_PENDING_TITLE)
 }
 
-function entryTitle(entry: AvailabilityEntry, context: AvailabilityContext) {
-  const known = entry.eventUid ? context.titleOf(entry.eventUid) : undefined
-  const name = entry.requesterName
-  if (known)
-    return { title: known, description: name ? t('Booked by {name}', { name }) : undefined }
+/**
+ * What an entry with details shows: the event's title and description when the browser has the
+ * event, else "Booked"; who booked it is the organizer, shown on the card as for any event.
+ */
+function entryText(entry: AvailabilityEntry, context: AvailabilityContext) {
+  const known = entry.eventUid ? context.eventOf(entry.eventUid) : undefined
+  const name = entry.requesterName?.trim()
+  const description = known?.description?.trim()
   return {
-    title: name ? t('Booked by {name}', { name }) : t('Booked'),
-    description: undefined,
+    title: known?.title ?? t('Booked'),
+    ...(description ? { description } : {}),
+    ...(name ? { organizer: { name } } : {}),
   }
 }
 
@@ -154,14 +165,46 @@ export function availabilityToEvents(
         )
         continue
       }
-      const { title, description } = entryTitle(entry, context)
       events.push({
         ...base,
-        title,
+        ...entryText(entry, context),
         status: pending ? 'tentative' : 'confirmed',
-        ...(description ? { description } : {}),
       })
     }
   }
   return events
+}
+
+/**
+ * The calendars of the viewer that hold the events of bookings whose titles the browser lacks:
+ * entries with details (`eventCalendar`) whose `eventUid` is not in `knownTitles`, matched to a
+ * calendar of the built-in service by its share id or its own path, and only calendars that are not
+ * loaded already (`loadedIds`). A calendar of busy times only has no titles to give.
+ */
+export function calendarsForMissingTitles(
+  answers: readonly AvailabilityResponse[],
+  calendars: readonly Calendar[],
+  loadedIds: ReadonlySet<string>,
+  knownTitles: ReadonlySet<string>,
+): Calendar[] {
+  const ids = new Set<number>()
+  const paths = new Set<string>()
+  for (const answer of answers) {
+    for (const resource of answer.resources) {
+      for (const entry of resource.entries) {
+        if (entry.blocked || !entry.eventUid || !entry.eventCalendar) continue
+        if (knownTitles.has(entry.eventUid)) continue
+        if (entry.eventCalendar.id !== null) ids.add(entry.eventCalendar.id)
+        paths.add(entry.eventCalendar.path)
+      }
+    }
+  }
+  if (ids.size === 0 && paths.size === 0) return []
+  return calendars.filter((calendar) => {
+    if (calendar.type !== 'caldav' || !calendar.href || isExternalRef(calendar.id)) return false
+    if (calendar.freeBusyOnly || loadedIds.has(calendar.id)) return false
+    const server = serverCalendarOf(calendar.href)
+    if (!server) return false
+    return 'id' in server ? ids.has(server.id) : paths.has(server.path)
+  })
 }

@@ -27,7 +27,7 @@ export interface Actor {
   id: number
   /** The Kanidm `sub`; recorded as the actor of every audit entry. */
   sub: string
-  /** Short group names (see `callerGroups`). */
+  /** Group names as resource rules name them (`actorOf` in caller.ts). */
   groups: readonly string[]
 }
 

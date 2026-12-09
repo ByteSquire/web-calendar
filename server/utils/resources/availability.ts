@@ -5,11 +5,12 @@ import type { Database } from 'better-sqlite3'
 import type {
   AvailabilityEntry,
   AvailabilityResponse,
+  EventCalendarRef,
   ResourceAvailability,
 } from '../../../shared/types/resources-api'
 import { MAX_AVAILABILITY_RANGE_DAYS } from '../../../shared/types/resources-api'
 import { FieldErrors, finish, type Parsed } from '../api/validation'
-import { eventCalendarReader } from './event-calendar'
+import { canonicalCalendarPath, eventCalendarReader } from './event-calendar'
 import { listResourcesFor, type Actor } from './service'
 
 export const MAX_RESOURCE_IDS = 50
@@ -84,6 +85,27 @@ interface Row {
   requester_name: string
 }
 
+/**
+ * The calendar of a stored booking path as the browser finds it (`EventCalendarRef`), cached per
+ * path; null for a path that names no calendar. Only for a caller who may see the details.
+ */
+function eventCalendarRefs(db: Database): (storedPath: string) => EventCalendarRef | null {
+  const idOf = db
+    .prepare<[string], number>('SELECT id FROM calendars WHERE collection_path = ?')
+    .pluck()
+  const cache = new Map<string, EventCalendarRef | null>()
+  return (storedPath) => {
+    if (!cache.has(storedPath)) {
+      const path = canonicalCalendarPath(db, storedPath)
+      cache.set(
+        storedPath,
+        path === null ? null : { id: (idOf.get(path) as number | undefined) ?? null, path },
+      )
+    }
+    return cache.get(storedPath) ?? null
+  }
+}
+
 export async function listAvailability(
   db: Database,
   actor: Actor,
@@ -108,9 +130,11 @@ export async function listAvailability(
       )
       .all(...ids, query.to, query.from)
     const canRead = eventCalendarReader(db, actor)
+    const calendarOf = eventCalendarRefs(db)
     for (const row of rows) {
       const mine = row.requester_id === actor.id
       const detailed = mine || (await canRead(row.event_calendar_path))
+      const eventCalendar = detailed ? calendarOf(row.event_calendar_path) : null
       const entry: AvailabilityEntry = {
         bookingId: row.id,
         start: row.start_at,
@@ -119,6 +143,7 @@ export async function listAvailability(
         blocked: !detailed,
         mine,
         ...(detailed ? { requesterName: row.requester_name, eventUid: row.event_uid } : {}),
+        ...(eventCalendar ? { eventCalendar } : {}),
       }
       byResource.get(row.resource_id)?.push(entry)
     }

@@ -9,6 +9,6 @@ import { listBookingsFor } from '../../../utils/resources/service'
 // The caller's own bookings of the resource; a manager gets all of them.
 export default defineApiHandler(async (event, { db, user }) => {
   const id = parseId(getRouterParam(event, 'id'))
-  const list = found(listBookingsFor(db, await actorOf(event, user), id))
+  const list = found(listBookingsFor(db, await actorOf(event, db, user), id))
   return { bookings: list.bookings.map((booking) => bookingDto(db, booking, list.manager)) }
 })

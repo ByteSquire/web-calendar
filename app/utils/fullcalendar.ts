@@ -155,6 +155,9 @@ export function calendarLayoutOptions(compact: boolean, customDays = 7): Calenda
       timeGrid: {
         slotMinHeight: 32,
         eventMaxStack: compact ? 2 : 4,
+        // Parallel events sit side by side instead of overlapping: an earlier card would reach
+        // under the later one, hiding its right edge and the organizer there (main.css).
+        slotEventOverlap: false,
       },
       timeGridWeek: panning,
       timeGrid5Day: { type: 'timeGrid', duration: { days: 5 }, ...panning },
@@ -315,6 +318,11 @@ function normalizeBoundary(value: string, allDay: boolean): string {
   return (value.length === 16 ? `${value}:00` : value).slice(0, 19)
 }
 
+/** The name of a person of an event, else their address; empty when there is none. */
+function personName(person: CalendarEvent['organizer']): string {
+  return (person?.name || person?.email || '').trim()
+}
+
 /**
  * Maps a stored event to a FullCalendar input. Start and end are wall-clock strings in the
  * viewer's display zone and FullCalendar reads them in its own `timeZone` (the same zone). All-day ends are
@@ -332,11 +340,19 @@ export function toFullCalendarEvent(
   const categories = shownCategories(event, context.categoryById)
   const nameBlocked = namesBusyTimes(calendar)
   const label = eventAssistiveLabel(event, calendar?.name, { nameBlocked })
-  // A busy time tells nothing about the event, its organizer included.
-  const organizer =
-    kind === 'blocked' ? '' : (event.organizer?.name || event.organizer?.email || '').trim()
+  // A busy time tells nothing about the event, its organizer included. Without an organizer the
+  // card names the person who made the event in this app, as the person filter counts them too.
+  const organizerName = personName(event.organizer)
+  const creatorName = organizerName ? '' : personName(event.creator)
+  const organizer = kind === 'blocked' ? '' : organizerName || creatorName
   const labelParts = [label]
-  if (organizer) labelParts.push(t('organized by {name}', { name: organizer }))
+  if (organizer) {
+    labelParts.push(
+      organizerName
+        ? t('organized by {name}', { name: organizer })
+        : t('created by {name}', { name: organizer }),
+    )
+  }
   if (categories.length > 0) {
     labelParts.push(
       tc('category {names} | categories {names}', categories.length, {

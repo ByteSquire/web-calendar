@@ -164,6 +164,31 @@ export function replaceGroupManagers(
   return { added, removed }
 }
 
+/**
+ * The groups a signed-in person counts in for access rules, by name: those they are a stored member
+ * of and the group of everyone, as `listCalendarsSharedWith` (utils/access/service.ts) reads them.
+ */
+export function listRuleGroupNames(db: Database, sub: string): string[] {
+  return db
+    .prepare<[string], string>(
+      `SELECT g.name FROM groups g
+       WHERE g.source = 'everyone'
+          OR g.id IN (SELECT m.group_id FROM group_members m WHERE m.sub = ?)
+       ORDER BY g.name`,
+    )
+    .pluck()
+    .all(sub) as unknown as string[]
+}
+
+/** Every group name the app knows, in lower case (names are unique regardless of case). */
+export function listKnownGroupNames(db: Database): Set<string> {
+  const names = db
+    .prepare<[], string>('SELECT name FROM groups')
+    .pluck()
+    .all() as unknown as string[]
+  return new Set(names.map((name) => name.toLowerCase()))
+}
+
 /** The groups `sub` is a stored member of, by name, with whether they manage each. */
 export function listGroupsOfPerson(
   db: Database,

@@ -16,6 +16,17 @@
 
 export type AvailabilityStatus = 'approved' | 'pending'
 
+/**
+ * The calendar of a booking's event, as the browser can find it among its own: `id` is the server's
+ * calendar id, which a share in the viewer's home names (`shared-<id>`), null for a calendar the
+ * server lists nowhere; `path` is its collection in Radicale (`/<owner>/<name>/`), as the viewer's
+ * own calendars are found.
+ */
+export interface EventCalendarRef {
+  id: number | null
+  path: string
+}
+
 export interface AvailabilityEntry {
   bookingId: number
   start: string
@@ -23,14 +34,16 @@ export interface AvailabilityEntry {
   /** `approved` blocks the slot; `pending` is only a hint (design section 5). */
   status: AvailabilityStatus
   /**
-   * True when the caller may not see who booked and why: `requesterName` and `eventUid` are then
-   * absent. The caller sees the details of their own bookings and of events in calendars they can
-   * read. The title of the event is not known to the server (it lives in Radicale); the browser
-   * matches `eventUid` with the events it has already loaded.
+   * True when the caller may not see who booked and why: `requesterName`, `eventUid` and
+   * `eventCalendar` are then absent. The caller sees the details of their own bookings and of
+   * events in calendars they can read. The title of the event is not known to the server (it lives
+   * in Radicale); the browser matches `eventUid` with the events it has loaded, and reads the
+   * calendar named by `eventCalendar` for it when that calendar is not shown.
    */
   blocked: boolean
   requesterName?: string
   eventUid?: string
+  eventCalendar?: EventCalendarRef
   /** The caller made this booking. */
   mine: boolean
 }

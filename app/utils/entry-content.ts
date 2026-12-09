@@ -36,7 +36,8 @@ function categoryDots(colors: readonly string[] | undefined, hidden: boolean): H
 const join = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(' ')
 
 /**
- * An entry of the standard views: time, title and, at the top right, who organizes it. Its visible
+ * An entry of the standard views: time, title and who organizes it (top right of a one-line entry,
+ * bottom right of a card in the day and week grids). Its visible
  * text is hidden from assistive technology; the label after it names the entry. The year overview draws entries as dots and bars only (`dotsOnly`).
  */
 export function calendarEntryContent(arg: EventDisplayInfo, dotsOnly: boolean): DomContent {
@@ -56,13 +57,20 @@ export function calendarEntryContent(arg: EventDisplayInfo, dotsOnly: boolean): 
         { 'aria-hidden': 'true' },
       ),
     )
-    // Top right of the card, when it is wide enough (main.css); the label below names it too.
+    // Top right of a one-line entry, bottom right of a card in the day and week grids, when there
+    // is room for it (main.css); the label below names it too.
     if (props.organizer) {
+      const timed = arg.view.type.startsWith('timeGrid') && !arg.event.allDay
       nodes.push(
-        element('span', 'app-evt-organizer', [props.organizer], {
-          'aria-hidden': 'true',
-          title: props.organizer,
-        }),
+        element(
+          'span',
+          join('app-evt-organizer', timed && 'app-evt-organizer-timed'),
+          [props.organizer],
+          {
+            'aria-hidden': 'true',
+            title: props.organizer,
+          },
+        ),
       )
     }
   }

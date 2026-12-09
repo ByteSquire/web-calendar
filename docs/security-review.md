@@ -527,7 +527,10 @@ any leak from the block defeats FR-18.
   (the block reference is random and unique, not the booking id); the detail API is
   `GET /api/resources/availability` (built, tests pass): a caller who cannot read the event's calendar
   gets exactly `bookingId, start, end, status, blocked, mine`, and an event without a calendar is
-  blocked. Residual: the check also takes `free_busy` grants and is imprecise for mixed grants.
+  blocked. A caller who may see the details also gets `eventCalendar`, the calendar's id and its
+  collection path (`/<owner sub>/<name>/`), so the browser can read the event's title from
+  Radicale itself: the path names a calendar the caller can read already, and Radicale still
+  decides the read. Residual: the check also takes `free_busy` grants and is imprecise for mixed grants.
 - Users get `f` (or `r`) on resource calendars; the API refuses `write` ACLs on resources.
 - Accept/decline is app-side state with an audit trail (CalDAV scheduling would admit arbitrary
   iTIP input). Limit bookings per user per day, duration and look-ahead. _Built:_ 24 h, 10 per
@@ -537,7 +540,10 @@ any leak from the block defeats FR-18.
   `X-` properties are stripped on import and booking marks are trusted only from the built-in
   service. Audit actions: `resource_booking.created|approved|declined|cancelled|orphaned|block_failed`,
   `resource.created|updated|deactivated|acl_replaced`, ids only; an automatic decline carries
-  `automatic: true` and `reason: 'overlap'`. Residual: a removed group right lingers up to the 60 s userinfo cache.
+  `automatic: true` and `reason: 'overlap'`. Group rules count the stored members of the Groups page
+  (and everyone signed in for the group of everyone); a provider claim name counts only when no group
+  of the app has that name, case ignored, so a provider group cannot borrow an app group's rules.
+  Residual: a member removed from a group in the provider keeps the right until their next sign-in.
 - The reconcile of moved or deleted events runs as the booker through the internal client, with the
   same principal and path guards as the sharing client. It never cancels because an event changed,
   lost its marks or could not be read: those go to the manager queue. Only an event that is

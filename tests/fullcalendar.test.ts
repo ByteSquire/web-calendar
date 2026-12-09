@@ -114,6 +114,11 @@ describe('view mapping', () => {
     })
   })
 
+  it('lays parallel events side by side in the time grids, so no card hides another', () => {
+    expect(calendarLayoutOptions(false).views?.timeGrid).toMatchObject({ slotEventOverlap: false })
+    expect(calendarLayoutOptions(true).views?.timeGrid).toMatchObject({ slotEventOverlap: false })
+  })
+
   it('covers every view type of the switcher', () => {
     for (const type of VIEW_TYPES.filter((item) => item !== 'split')) {
       expect(FULLCALENDAR_VIEW_NAMES[type as Exclude<ViewType, 'split'>]).toBeTruthy()
@@ -437,6 +442,22 @@ describe('event mapping', () => {
     )
     expect(extendedProps(blocked).organizer).toBe('')
     expect(extendedProps(blocked).label).not.toContain('Sam')
+  })
+
+  it('names the creator when there is no organizer, and the organizer when there are both', () => {
+    const alice = { name: 'Alice Example', email: 'alice@example.org' }
+    const created = toFullCalendarEvent(makeEvent({ creator: alice }), context())
+    expect(extendedProps(created).organizer).toBe('Alice Example')
+    expect(extendedProps(created).label).toContain('created by Alice Example')
+    const both = toFullCalendarEvent(
+      makeEvent({ creator: alice, organizer: { name: 'Org' } }),
+      context(),
+    )
+    expect(extendedProps(both).organizer).toBe('Org')
+    expect(extendedProps(both).label).toContain('organized by Org')
+    expect(extendedProps(both).label).not.toContain('Alice')
+    const blocked = toFullCalendarEvent(makeEvent({ isBlocked: true, creator: alice }), context())
+    expect(extendedProps(blocked).organizer).toBe('')
   })
 
   it('maps every mock event without changing the count or ids', () => {

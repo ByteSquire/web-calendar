@@ -443,13 +443,21 @@ they don't own" problem.
   (`accept` takes an optional `{ replace: true }`), `PUT /api/resources/:id/approval` (managers) (booking rate limit 10 burst, one more per 2 s per user); admin (`defineAdminHandler`):
   `GET|POST /api/admin/resources`, `PUT /api/admin/resources/:id`, `POST .../:id/deactivate`,
   `GET|PUT .../:id/acl` (only `read`/`book`/`manage` for user, group, authenticated). Auto-declines
-  are audited as `declined` with `automatic: true`. Known limits: a managers' group right removed in
-  Kanidm lingers up to the 60 s userinfo cache; managers of a deactivated resource cannot list its
-  bookings (they can act by id).
+  are audited as `declined` with `automatic: true`. A group rule counts the groups of the Groups
+  page, as calendars do: the stored members (an imported group's are updated at sign-in) and, for
+  the group of everyone, whoever is signed in (`actorOf` in `server/utils/resources/caller.ts`). A
+  name from the provider's groups claim counts only when the app knows no group of that name (case
+  ignored), for rules written before the groups were imported; such a rule never reached the CalDAV
+  side, which reads the group file. Up to 0.8.1 the claim was the only source, so a rule naming an
+  app group, or an imported group renamed on import, gave its members nothing. Known limits: a
+  member removed from a group in the provider keeps the right until their next sign-in; managers
+  of a deactivated resource cannot list its bookings (they can act by id).
 - **Built (part 2, server half; unit tests pass).** `GET /api/resources/availability`
-  gives the booked slots of the resources a caller may see in a range. Details (title, requester)
-  go only to a caller who can read the event's calendar, decided by the sharing module's path
-  pre-check with the caller's userinfo groups; everyone else gets exactly `bookingId, start, end,
+  gives the booked slots of the resources a caller may see in a range. Details (requester, event
+  UID and `eventCalendar`, the event's calendar as `{ id, path }`: the server's calendar id and
+  its collection in Radicale; the title stays in Radicale) go only to a caller who can read the
+  event's calendar, decided by the sharing module's path
+  pre-check with the caller's groups (as above); everyone else gets exactly `bookingId, start, end,
 status, blocked, mine`, and an event without a calendar counts as blocked. `GET
 /api/resources/requests` is the manager queue (pending, or orphaned and pending or approved, of
   resources with `manage`; oldest first). `GET /api/resources/updates` lists the caller's bookings
@@ -457,13 +465,17 @@ status, blocked, mine`, and an event without a calendar counts as blocked. `GET
   `event_removed` or `event_moved` from the latest audit entry. All three are `no-store`; the
   shapes are in `shared/types/resources-api.ts`. Known limits: the pre-check also accepts
   `free_busy` grants, so a calendar outside the caller's own home must have one non-`free_busy`
-  rule, which is imprecise for mixed grants; groups come from userinfo (60 s cache) while the
-  pre-check normally reads the htgroup file, so the two can disagree briefly.
+  rule, which is imprecise for mixed grants.
 - **Built (part 2, client; unit tests pass, the e2e spec runs against mocked answers).** Each resource becomes a read-only
   calendar `res:<id>`, hidden by default. For the visible ones the loader asks the availability
   route in pieces of at most 62 days and shows approved and blocked slots as hatched "Busy (Car
-  A)", pending ones as tentative "Busy (Car A, pending)", the rest as "Booked by <name>" or the
-  event's title. A blocked slot names the resource, which the viewer has in the sidebar anyway, on
+  A)", pending ones as tentative "Busy (Car A, pending)", the rest with the event's title and
+  description, else "Booked"; who booked it is the entry's organizer, on the card like the
+  organizer of any event. Title and description come from the events the browser loaded; when the
+  event's calendar is not shown, the loader matches `eventCalendar` with the viewer's calendars (a
+  share by its id, their own by its path, `serverCalendarOf`) and reads those calendars for the
+  range only for them, showing none of their events (`calendarsForMissingTitles`,
+  `fillMissingTitles`). A calendar that cannot be read, or one of busy times only, leaves "Booked". A blocked slot names the resource, which the viewer has in the sidebar anyway, on
   the entry, in its accessible name and as the "Resource" row of the event sheet (its kind and
   place too), never who booked it; other busy times hidden by access rules name nothing.
   The "Add event" dialog (top bar, a click on a date) and the
@@ -1701,12 +1713,19 @@ Built on the **GroupOffice** baseline (FR-21…FR-25), mobile-friendly (FR-20).
     organizer changes. A line another app changed is no longer found and stays part of the text;
     a change of either field drops X-ALT-DESC, as any description change does. No new control: one more field in the
     existing "Details" region and one more row of the sheet.
-    The card in the calendar names the organizer (name, else address) in its top right corner, in
-    the card's own colours, and at the end of a list row in muted text
-    (`app-evt-organizer`, app/utils/entry-content.ts). It shows only where the card is at least
-    10rem wide (a container query), so narrow week columns and month cells keep their title; the
-    card's label ("…, organized by Sam Lee") and the sheet always name it. Busy times name no one.
-    No control: the name is part of the existing card.
+    The card in the calendar names the organizer (name, else address), or without one the creator
+    the app recorded (as the person filter counts them; label "…, created by Alice"), in the
+    card's own colours:
+    at the bottom right of a card in the day and week grids, at the top right of a one-line entry
+    (all-day row, month), and at the end of a list row in muted text (`app-evt-organizer`,
+    app/utils/entry-content.ts). Container queries decide: a grid card shows it from 2.5rem wide
+    once it is 2.5rem tall, so parallel events squeezed side by side keep it under their title
+    (2026-12-09; before, it needed 10rem everywhere and vanished from parallel events). Parallel
+    events sit side by side (`slotEventOverlap: false`): with FullCalendar's default an earlier card
+    reaches under the later one, which hid its right edge and the name there; a one-line
+    entry still needs 10rem, so month cells keep their title. The card's label ("…, organized by
+    Sam Lee") and the sheet always name it. Busy times name no one. No control: the name is part of
+    the existing card.
   - _Order (FR-21)_: a person arranges the sections as they like. The order is **saved for the
     account** (`users.sidebar_order`, `/api/me` returns `sidebarOrder`, `PUT /api/me/sidebar-order`
     takes `{ order: string[] }`: known section ids, each at most once, the rest follow in their

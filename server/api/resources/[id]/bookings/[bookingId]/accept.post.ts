@@ -13,7 +13,7 @@ export default defineApiHandler(async (event, { db, user }) => {
   requireBookingOf(db, resourceId, bookingId)
   const { replace } = expectValid(parseAcceptInput(await readBody(event)))
   const result = unwrap(
-    await acceptBooking(depsOf(event, db), await actorOf(event, user), bookingId, { replace }),
+    await acceptBooking(depsOf(event, db), await actorOf(event, db, user), bookingId, { replace }),
   )
   const manager = result.booking.requester_id !== user.id
   return {

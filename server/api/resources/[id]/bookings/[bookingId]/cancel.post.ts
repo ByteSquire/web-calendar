@@ -11,7 +11,7 @@ export default defineApiHandler(async (event, { db, user }) => {
   const bookingId = parseId(getRouterParam(event, 'bookingId'))
   requireBookingOf(db, resourceId, bookingId)
   const result = unwrap(
-    await cancelBooking(depsOf(event, db), await actorOf(event, user), bookingId),
+    await cancelBooking(depsOf(event, db), await actorOf(event, db, user), bookingId),
   )
   const manager = result.booking.requester_id !== user.id
   return {

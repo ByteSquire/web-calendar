@@ -17,6 +17,7 @@ import adminDeactivate from '../../server/api/admin/resources/[id]/deactivate.po
 import adminCreate from '../../server/api/admin/resources/index.post'
 import { listAuditEntries } from '../../server/db/audit-log'
 import { getUserinfoClient } from '../../server/utils/api/userinfo-service'
+import { insertCustomGroup, replaceGroupMembers } from '../../server/db/groups'
 import { setDb } from '../../server/utils/db'
 import { setBlockStore } from '../../server/utils/resources/store'
 import { openTestDb, seedUserinfoEndpoint } from './api-fixtures'
@@ -372,6 +373,51 @@ describe('user routes', () => {
   it('need a signed-in caller', async () => {
     const response = await handle(new Request('http://localhost/api/resources'))
     expect(response.status).toBe(401)
+  })
+})
+
+describe('group rules', () => {
+  const approval = (who: string, id: number) =>
+    call(who, 'PUT', `/api/resources/${id}/approval`, { requiresApproval: false })
+  const rule = (id: number, principal: string) =>
+    call('admin', 'PUT', `/api/admin/resources/${id}/acl`, {
+      rules: [{ principalType: 'group', principal, right: 'manage' }],
+    })
+
+  it('count the stored members of a group of the Groups page', async () => {
+    const id = await createRoom()
+    replaceGroupMembers(db, insertCustomGroup(db, 'desk').id, ['sub-alice'])
+    await rule(id, 'desk')
+    expect((await approval('alice', id)).status).toBe(200)
+    expect((await approval('bob', id)).status).toBe(404)
+  })
+
+  it('follow the stored members of a known group, not a provider group of the same name', async () => {
+    const id = await createRoom()
+    replaceGroupMembers(db, insertCustomGroup(db, 'facility').id, ['sub-alice'])
+    await rule(id, 'facility')
+    expect((await approval('alice', id)).status).toBe(200)
+    expect((await approval('manager', id)).status).toBe(404)
+  })
+
+  it('give the group of everyone to whoever is signed in', async () => {
+    const id = await createRoom()
+    await rule(id, 'web_calendar_users')
+    expect((await approval('bob', id)).status).toBe(200)
+  })
+
+  it('ignore the case of a provider group when the app knows the name', async () => {
+    const id = await createRoom()
+    // The app's group is `Facility`; the rule and the provider's group are `facility`.
+    replaceGroupMembers(db, insertCustomGroup(db, 'Facility').id, ['sub-alice'])
+    await rule(id, 'facility')
+    expect((await approval('manager', id)).status).toBe(404)
+  })
+
+  it('still take a provider group that the app does not know', async () => {
+    const id = await createRoom()
+    await rule(id, 'facility')
+    expect((await approval('manager', id)).status).toBe(200)
   })
 })
 

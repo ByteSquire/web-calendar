@@ -5,7 +5,8 @@
  * cannot be written here stay put. A drop saves at once, through the same edit as the event's
  * Edit dialog (`useEventWrites().edit`); a repeating event first asks "which events?"
  * (EventMoveDialogs.vue), and Cancel puts it back. A failed save puts it back and says why. In demo
- * mode the event moves in memory. The keyboard and the phone change the time with Edit.
+ * mode the event moves in memory. The keyboard and the phone change the time with Edit. A booked
+ * resource moves with the event (`useEventBooking().follow`).
  */
 import type { CalendarEvent } from '../../shared/types/calendar'
 import { t, tv } from '~/utils/i18n'
@@ -38,6 +39,7 @@ export function useEventMove() {
   const pending = usePendingMove()
   const saving = useMoveSaving()
   const toast = useToast()
+  const booking = useEventBooking()
 
   /** Whether `event` may be dragged: it may be edited here. */
   function mayMove(event: CalendarEvent): boolean {
@@ -70,9 +72,21 @@ export function useEventMove() {
         })
         return
       }
+      // A booked resource moves with the event (design §5).
+      const followed = await booking.follow(move.event, move.when, move.target)
+      if (followed && !followed.ok) {
+        toast.add({
+          title: t('The booking did not move with the event'),
+          description: followed.text,
+          icon: 'i-lucide-triangle-alert',
+          color: 'error',
+        })
+      }
       toast.add({
         title: tv(SUCCESS_TITLES.updated),
-        description: move.event.title,
+        description: [move.event.title, followed?.ok ? followed.text : '']
+          .filter(Boolean)
+          .join('. '),
         icon: 'i-lucide-check',
       })
     } finally {

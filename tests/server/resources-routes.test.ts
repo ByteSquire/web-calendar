@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import approvalPut from '../../server/api/resources/[id]/approval.put'
 import acceptRoute from '../../server/api/resources/[id]/bookings/[bookingId]/accept.post'
 import cancelRoute from '../../server/api/resources/[id]/bookings/[bookingId]/cancel.post'
+import moveRoute from '../../server/api/resources/[id]/bookings/[bookingId]/move.post'
 import bookingsGet from '../../server/api/resources/[id]/bookings.get'
 import bookingsPost from '../../server/api/resources/[id]/bookings.post'
 import resourceGet from '../../server/api/resources/[id].get'
@@ -72,6 +73,7 @@ function mount() {
   add('/api/resources/:id/bookings', bookingsPost, 'post')
   add('/api/resources/:id/bookings/:bookingId/accept', acceptRoute, 'post')
   add('/api/resources/:id/bookings/:bookingId/cancel', cancelRoute, 'post')
+  add('/api/resources/:id/bookings/:bookingId/move', moveRoute, 'post')
   add('/api/resources/:id/approval', approvalPut, 'put')
   add('/api/admin/resources/:id', adminPut, 'put')
   add('/api/admin/resources', adminCreate, 'post')
@@ -418,6 +420,108 @@ describe('group rules', () => {
     const id = await createRoom()
     await rule(id, 'facility')
     expect((await approval('manager', id)).status).toBe(200)
+  })
+})
+
+describe('moving a booking with its event', () => {
+  async function managedRoom(): Promise<number> {
+    const id = await createRoom()
+    await call('admin', 'PUT', `/api/admin/resources/${id}/acl`, {
+      rules: [
+        { principalType: 'authenticated', right: 'book' },
+        { principalType: 'group', principal: 'facility', right: 'manage' },
+      ],
+    })
+    return id
+  }
+  const slotOf = (offsetHours: number) => {
+    const { startAt, endAt } = slotBody(offsetHours)
+    return { startAt, endAt }
+  }
+  async function book(who: string, id: number, offsetHours = 0) {
+    const body = { ...slotBody(offsetHours), eventCalendarPath: `/caldav/sub-${who}/work/` }
+    const response = await call(who, 'POST', `/api/resources/${id}/bookings`, body)
+    expect(response.status).toBe(201)
+    return (await response.json()) as { id: number; status: string }
+  }
+
+  it('puts an approved booking at the new time, pending again, for the booker only', async () => {
+    const id = await managedRoom()
+    const booking = await book('alice', id)
+    const base = `/api/resources/${id}/bookings/${booking.id}`
+    expect((await call('manager', 'POST', `${base}/accept`)).status).toBe(200)
+    const move = (who: string, body: unknown) => call(who, 'POST', `${base}/move`, body)
+
+    expect((await move('bob', slotOf(2))).status).toBe(404)
+    // A manager decides on a booking; moving it is the booker's, with the event.
+    expect((await move('manager', slotOf(2))).status).toBe(403)
+    expect((await move('alice', { startAt: 'tomorrow' })).status).toBe(400)
+    const back = { startAt: slotOf(2).endAt, endAt: slotOf(2).startAt }
+    expect((await move('alice', back)).status).toBe(400)
+    const past = { startAt: '2020-01-01T10:00:00Z', endAt: '2020-01-01T11:00:00Z' }
+    expect((await move('alice', past)).status).toBe(400)
+
+    const same = await move('alice', slotOf(0))
+    expect(same.status).toBe(200)
+    expect(await same.json()).toMatchObject({ moved: false, booking: { status: 'approved' } })
+
+    const moved = await move('alice', slotOf(2))
+    expect(moved.status).toBe(200)
+    expect(await moved.json()).toMatchObject({
+      moved: true,
+      booking: { id: booking.id, status: 'pending', decidedAt: null, ...slotOf(2) },
+    })
+    // The block follows: one, at the new time, tentative while it waits.
+    expect(blocks.size).toBe(1)
+    const block = [...blocks.values()][0]!
+    expect(block).toContain(`DTSTART:${slotOf(2).startAt.replace(/[-:]/g, '').slice(0, 15)}Z`)
+    expect(block).toContain('STATUS:TENTATIVE')
+    const entry = listAuditEntries(db).find((item) => item.action === 'resource_booking.moved')
+    expect(entry?.actor_sub).toBe('sub-alice')
+    expect(JSON.parse(entry?.details ?? '{}')).toMatchObject({
+      bookingId: booking.id,
+      from: { ...slotOf(0), status: 'approved' },
+      to: slotOf(2),
+    })
+
+    // A cancelled booking stays where it was.
+    expect((await call('alice', 'POST', `${base}/cancel`)).status).toBe(200)
+    expect((await move('alice', slotOf(4))).status).toBe(409)
+  })
+
+  it('without approval, takes a free new time at once and waits when it is taken', async () => {
+    const id = await managedRoom()
+    await call('manager', 'PUT', `/api/resources/${id}/approval`, { requiresApproval: false })
+    const mine = await book('alice', id)
+    expect(mine.status).toBe('approved')
+    const theirs = await book('bob', id, 4)
+    expect(theirs.status).toBe('approved')
+    const base = `/api/resources/${id}/bookings/${mine.id}`
+
+    const free = await call('alice', 'POST', `${base}/move`, slotOf(2))
+    expect(await free.json()).toMatchObject({ moved: true, booking: { status: 'approved' } })
+    const taken = await call('alice', 'POST', `${base}/move`, slotOf(4))
+    expect(await taken.json()).toMatchObject({ moved: true, booking: { status: 'pending' } })
+  })
+
+  it('checks the limits of the new time, as for a new booking', async () => {
+    const id = await managedRoom()
+    const booking = await book('alice', id)
+    vi.stubEnv('NUXT_LIMITS_BOOKING_MAX_HOURS', '2')
+    resetConfiguredLimits()
+    const start = slotOf(2).startAt
+    const long = {
+      startAt: start,
+      endAt: new Date(Date.parse(start) + 3 * 3_600_000).toISOString(),
+    }
+    const answer = await call(
+      'alice',
+      'POST',
+      `/api/resources/${id}/bookings/${booking.id}/move`,
+      long,
+    )
+    expect(answer.status).toBe(400)
+    expect(await answer.text()).toContain('too_long')
   })
 })
 

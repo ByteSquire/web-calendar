@@ -108,6 +108,18 @@ export function parseBookingInput(body: unknown, resourceId: number): Parsed<New
   }))
 }
 
+/** The new slot of a booking that moves with its event. */
+export function parseBookingMove(body: unknown): Parsed<{ startAt: string; endAt: string }> {
+  const errors = new FieldErrors()
+  const input = readObject(body, errors)
+  const startAt = readInstant(input.startAt, 'startAt', errors)
+  const endAt = readInstant(input.endAt, 'endAt', errors)
+  if (startAt && endAt && Date.parse(endAt) <= Date.parse(startAt)) {
+    errors.add('endAt', 'must be after startAt')
+  }
+  return finish(errors, () => ({ startAt: startAt!, endAt: endAt! }))
+}
+
 export function parseResourceCreate(body: unknown): Parsed<ResourceFields> {
   const errors = new FieldErrors()
   const input = readObject(body, errors)

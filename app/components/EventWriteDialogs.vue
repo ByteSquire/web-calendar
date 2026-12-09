@@ -29,6 +29,7 @@
     :return-focus-to="returnFocusTo"
     @update:open="onFinalOpen"
     @submit="onEditSubmit"
+    @cancel-booking="onCancelBooking"
   />
   <ConfirmDeleteDialog
     :open="step === 'final' && flow === 'delete'"
@@ -47,6 +48,7 @@ import type { CalendarEvent } from '../../shared/types/calendar'
 import { N_, t, tv } from '~/utils/i18n'
 import type { EventChanges } from '~/utils/ical/write-types'
 import type { ReadEvent } from '~/utils/ical/x-properties'
+import { marksHoldResource } from '~/utils/resources/event-booking'
 import { slotOf } from '~/utils/resources/slot'
 import type { BookableResource } from '~/utils/resources/types'
 import { eventTargetOf, eventWriteAccess } from '~/utils/writes/rules'
@@ -58,9 +60,10 @@ const emit = defineEmits<{
   done: []
 }>()
 
-const { calendarById, categories } = useCalendarState()
+const { calendarById, categories, resources: resourceList } = useCalendarState()
 const { edit, remove } = useEventWrites()
 const { book } = useResourceBooking()
+const eventBooking = useEventBooking()
 const timeZone = useDisplayTimeZone()
 const toast = useToast()
 
@@ -91,7 +94,10 @@ const deleteDetail = computed(() =>
   scope.value ? tv(DELETE_DETAILS[scope.value]) : t('The event is removed from the calendar.'),
 )
 
-const hasMarks = (chosen: CalendarEvent) => (chosen as ReadEvent).bookingMarks !== undefined
+const marksOf = (chosen: CalendarEvent) => (chosen as ReadEvent).bookingMarks
+/** The marks still hold a resource: a new booking must not write over them. */
+const hasMarks = (chosen: CalendarEvent) =>
+  marksHoldResource(marksOf(chosen), eventBooking.statusOf(marksOf(chosen)))
 
 function begin(kind: 'edit' | 'delete', chosen: CalendarEvent) {
   const found = eventTargetOf(chosen, calendarById.value)
@@ -198,6 +204,16 @@ async function onEditSubmit(
     }
     // A moved event is booked where it is now.
     const where = outcome.movedTo ? { ...target.value, ...outcome.movedTo } : target.value
+    // A booked resource moves with the event; otherwise the marks still follow the server's status
+    // of the booking (a decision or a cancellation since).
+    const followed = changes.when
+      ? await eventBooking.follow(event.value, changes.when, where)
+      : null
+    if (!followed) {
+      await eventBooking.correctMarks(marksOf(event.value), where.href, where.calendarHref)
+    } else if (!followed.ok) {
+      failureToast(t('The booking did not move with the event'), followed.text)
+    }
     const booking =
       resources.length > 0
         ? await bookFor(
@@ -236,7 +252,34 @@ async function onEditSubmit(
       outcome.movedTo && destination ? t('Moved to {calendar}', { calendar: destination.name }) : ''
     toast.add({
       title: tv(SUCCESS_TITLES.updated),
-      description: [title, moved, booking?.summary].filter(Boolean).join('. '),
+      description: [title, moved, booking?.summary, followed?.ok ? followed.text : '']
+        .filter(Boolean)
+        .join('. '),
+      icon: 'i-lucide-check',
+    })
+  } finally {
+    if (mine === flowId) pending.value = false
+  }
+}
+
+/** Cancels the booking of the event from the edit dialog, which stays open. */
+async function onCancelBooking() {
+  if (pending.value || !target.value || !event.value) return
+  const mine = flowId
+  const marks = marksOf(event.value)
+  const name = resourceList.value.find((item) => item.id === String(marks?.resourceId))?.name ?? ''
+  pending.value = true
+  error.value = ''
+  try {
+    const result = await eventBooking.cancel(marks, target.value.href, target.value.calendarHref)
+    const open = mine === flowId && step.value !== 'idle'
+    if (!result.ok) {
+      if (open) error.value = result.message
+      else failureToast(t('The booking could not be cancelled'), result.message)
+      return
+    }
+    toast.add({
+      title: t('Booking of {name} cancelled.', { name }),
       icon: 'i-lucide-check',
     })
   } finally {

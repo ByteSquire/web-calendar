@@ -439,8 +439,10 @@ they don't own" problem.
   cancel is for the requester, or for a manager while `NUXT_RESOURCES_MANAGER_CANCEL` is not
   `false` (on by default); the booking's event calendar must belong to the
   booker. Routes: `GET /api/resources`, `GET /api/resources/:id`,
-  `GET|POST /api/resources/:id/bookings`, `POST /api/resources/:id/bookings/:bookingId/{accept,decline,cancel}`
-  (`accept` takes an optional `{ replace: true }`), `PUT /api/resources/:id/approval` (managers) (booking rate limit 10 burst, one more per 2 s per user); admin (`defineAdminHandler`):
+  `GET|POST /api/resources/:id/bookings`, `POST /api/resources/:id/bookings/:bookingId/{accept,decline,cancel,move}`
+  (`accept` takes an optional `{ replace: true }`; `move` takes `{ startAt, endAt }`, is for the
+  requester while they may still book, counts against the booking rate limit and is audited as
+  `resource_booking.moved` with `from` and `to`), `PUT /api/resources/:id/approval` (managers) (booking rate limit 10 burst, one more per 2 s per user); admin (`defineAdminHandler`):
   `GET|POST /api/admin/resources`, `PUT /api/admin/resources/:id`, `POST .../:id/deactivate`,
   `GET|PUT .../:id/acl` (only `read`/`book`/`manage` for user, group, authenticated). Auto-declines
   are audited as `declined` with `automatic: true`. A group rule counts the groups of the Groups
@@ -481,6 +483,23 @@ status, blocked, mine`, and an event without a calendar counts as blocked. `GET
   The "Add event" dialog (top bar, a click on a date) and the
   event edit form have the resource fields and the "book right away" checkbox;
   the booking is requested after the save, and a refusal keeps the saved event and says why.
+  The edit form shows the status of the booking the marks name as the server has it now
+  (`GET /api/resources/:id/bookings`, matched by booking id), since the marks are written once, at
+  booking time, and a decision or a cancellation changes only the database; it falls back to the
+  marks when the server does not list the booking for the viewer. A booking the server lists as
+  pending or approved has a "Cancel booking" button there (as on the requests page, no extra
+  confirmation); a cancelled or declined one frees the resource to be booked again. The marks get
+  the server's status when the app writes the event anyway: on a save of the form, and after a
+  cancellation from it (`app/utils/resources/event-booking.ts`, `useEventBooking`). Opening the
+  form writes nothing.
+  **A booking follows its event.** When the app saves a new time for a booked event (the edit form,
+  or a drag in the calendar), `POST .../bookings/:bookingId/move` gives the booking the new slot:
+  checked as a new booking is (in the past, length, look-ahead, the booker's day), and pending
+  again, so a manager decides on the new time; a resource without approval takes a free time at
+  once, as when booking. The marks get the new status. A refused move leaves the booking at its old
+  time and says why in a toast; the reconcile pass then sends it to the managers' queue
+  (`event_moved`). Not for a series (its marks cover all of it), an ended booking, or a booking
+  that is not the caller's: a manager who edits the booker's event leaves the booking to the queue.
   **Series rule:** a new repeating event, or an edit with a scope other than "This event", is
   saved without booking (the marks would cover the whole series); one occurrence can be booked.
   The page `/resources/requests` (the sidebar links it for everybody) lists pending
@@ -534,7 +553,9 @@ status, blocked, mine`, and an event without a calendar counts as blocked. `GET
   is followed, and the new path (a share included) is stored. A changed slot or resource, or
   stripped marks, goes straight to the manager queue (`resource_booking.orphaned`, `reason:
 'event_moved'`) and is never cancelled. A booking younger than 10 minutes with missing marks is
-  left alone, because the client writes the marks after the booking.
+  left alone, because the client writes the marks after the booking. The app itself moves the
+  booking with its event when it saves a new time (below), so this queue is for moves made
+  elsewhere: another calendar app, or a refused move.
 - **Booking creation UX.** Booking is attempted automatically when an event with a
   resource attached is first saved, gated by a checkbox next to the save/booking
   control that is checked by default ("book right away"). Explicit add/remove of a

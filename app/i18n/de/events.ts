@@ -257,6 +257,16 @@ export const events: Readonly<Record<string, string>> = {
   Approved: 'Angenommen',
   'Cancel booking': 'Buchung stornieren',
   'Cancel booking of {resource}, {slot}': 'Buchung von {resource} stornieren, {slot}',
+  'Cancel booking of {name}': 'Buchung von {name} stornieren',
+  'This booking cannot be cancelled here.': 'Diese Buchung kann hier nicht storniert werden.',
+  'The booking could not be cancelled': 'Die Buchung konnte nicht storniert werden',
+  'The resource': 'Die Ressource',
+  '{name} stays booked at the old time: {reason}.':
+    '{name} bleibt zur alten Zeit gebucht: {reason}.',
+  '{name} moved with the event.': '{name} wurde mit dem Termin verschoben.',
+  '{name} moved with the event and waits for approval.':
+    '{name} wurde mit dem Termin verschoben und wartet auf Annahme.',
+  'The booking did not move with the event': 'Die Buchung wurde nicht mit dem Termin verschoben',
   'Overlaps another pending request | Overlaps {count} other pending requests':
     'Überschneidet sich mit einer anderen offenen Anfrage | Überschneidet sich mit {count} anderen offenen Anfragen',
   '{lead}: {names}. Approving this one declines the others.':

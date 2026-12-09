@@ -12,6 +12,7 @@ import {
   listApprovedOverlaps,
   listBookingsByRequester,
   listBookingsByResource,
+  moveBookingSlot,
   transitionBooking,
   type BookingErrorCode,
   type BookingLimits,
@@ -403,6 +404,48 @@ async function move(
   })
   const result = run.immediate()
   if (result.ok) await syncBlock(deps, result.booking, { actorSub: actor.sub })
+  return result
+}
+
+/**
+ * The booker moves their booking with its event (design §5): the new slot is checked as a new
+ * booking's is, and the booking is pending again, so a manager decides on the new time. A resource
+ * without approval takes a free slot at once, as when booking. Only the booker, while they may
+ * still book the resource; a manager decides on a booking instead of moving it.
+ */
+export async function moveBooking(
+  deps: ServiceDeps,
+  actor: Actor,
+  id: number,
+  slot: { startAt: string; endAt: string },
+): Promise<ServiceResult<{ booking: BookingRow; moved: boolean }>> {
+  const { db } = deps
+  const run = db.transaction((): ServiceResult<{ booking: BookingRow; moved: boolean }> => {
+    const loaded = load(deps, actor, id)
+    if (!loaded) return fail('not_found')
+    if (!loaded.isRequester || !rightAtLeast(loaded.right, 'book')) return fail('forbidden')
+    const result = moveBookingSlot(db, id, slot, { now: deps.now?.(), limits: deps.limits })
+    if (!result.ok) return result
+    if (!result.moved) return { ok: true, booking: result.booking, moved: false }
+    const { previous } = result
+    audit(deps, actor.sub, 'resource_booking.moved', result.booking, {
+      from: { startAt: previous.start_at, endAt: previous.end_at, status: previous.status },
+      to: { startAt: result.booking.start_at, endAt: result.booking.end_at },
+    })
+    if (getResource(db, result.booking.resource_id)?.requires_approval === 0) {
+      const approved = approveFreeBooking(db, id, null, deps.now?.())
+      if (approved) {
+        audit(deps, actor.sub, 'resource_booking.approved', approved, {
+          automatic: true,
+          reason: INSTANT_REASON,
+        })
+        return { ok: true, booking: approved, moved: true }
+      }
+    }
+    return { ok: true, booking: result.booking, moved: true }
+  })
+  const result = run.immediate()
+  if (result.ok && result.moved) await syncBlock(deps, result.booking, { actorSub: actor.sub })
   return result
 }
 

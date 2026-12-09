@@ -2,7 +2,9 @@
   The resources of an event dialog (FR-17): the chosen ones with a button to remove each, and a
   select to add one. Choosing a resource books nothing by itself; the dialog books when the event
   is saved and "Book right away" is checked (BookRightAwayCheckbox beside the save button).
-  `booked` lists resources the event already books, read-only (cancel them in "Resource bookings").
+  `booked` lists resources the event already books, with their status as the server has it; one
+  the viewer may cancel has a button for it (`cancel`), which cancels at once, as on the "Resource
+  bookings" page.
   `warnings` says what already takes the time of a chosen resource (useSlotConflicts): text with an
   icon, announced politely, and never in the way of saving.
 -->
@@ -14,14 +16,31 @@
     <legend class="text-sm font-medium">{{ t('Resources') }}</legend>
 
     <ul v-if="booked.length > 0" class="flex flex-col gap-1" data-booked-resources>
-      <li v-for="item in booked" :key="item.name" class="flex min-h-11 items-center gap-2 text-sm">
-        <UIcon name="i-lucide-door-open" class="size-4 shrink-0" aria-hidden="true" />
-        <span
-          >{{ item.name
-          }}<span v-if="item.status" class="text-toned">
-            ({{ statusWord(item.status) }})</span
-          ></span
-        >
+      <li
+        v-for="item in booked"
+        :key="item.name"
+        class="flex min-h-11 items-center justify-between gap-2 text-sm"
+      >
+        <span class="flex items-center gap-2">
+          <UIcon name="i-lucide-door-open" class="size-4 shrink-0" aria-hidden="true" />
+          <span
+            >{{ item.name
+            }}<span v-if="item.status" class="text-toned" data-booking-status>
+              ({{ statusWord(item.status) }})</span
+            ></span
+          >
+        </span>
+        <UButton
+          v-if="item.cancellable"
+          :label="t('Cancel booking')"
+          icon="i-lucide-trash-2"
+          color="neutral"
+          variant="outline"
+          class="min-h-11"
+          :aria-label="t('Cancel booking of {name}', { name: item.name })"
+          :disabled="disabled"
+          @click="emit('cancel')"
+        />
       </li>
     </ul>
 
@@ -87,8 +106,8 @@ const props = withDefaults(
     offered: readonly BookableResource[]
     /** Ids of the resources chosen so far. */
     modelValue: readonly string[]
-    /** Resources the event already books (shown, not changeable here). */
-    booked?: readonly { name: string; status?: string }[]
+    /** Resources the event already books; `cancellable` adds a button that cancels the booking. */
+    booked?: readonly { name: string; status?: string; cancellable?: boolean }[]
     /** Why booking works differently for this event (a series). */
     note?: string
     /** What already takes the time of a chosen resource, one sentence each. */
@@ -98,7 +117,7 @@ const props = withDefaults(
   { booked: () => [], note: '', warnings: () => [], disabled: false },
 )
 
-// The status as the marks of the event carry it; shown in the person's language.
+// The status of the booking (the server's when known); shown in the person's language.
 const STATUS_WORDS: Record<string, string> = {
   pending: N_('pending'),
   approved: N_('approved'),
@@ -107,7 +126,7 @@ const STATUS_WORDS: Record<string, string> = {
 }
 const statusWord = (status: string) => tv(STATUS_WORDS[status] ?? status)
 
-const emit = defineEmits<{ 'update:modelValue': [ids: string[]] }>()
+const emit = defineEmits<{ 'update:modelValue': [ids: string[]]; cancel: [] }>()
 
 const chosen = computed(() =>
   props.modelValue.flatMap((id) => props.offered.find((item) => item.id === id) ?? []),

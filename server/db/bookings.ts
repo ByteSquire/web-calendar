@@ -91,6 +91,41 @@ export function getBooking(db: Database, id: number): BookingRow | null {
   )
 }
 
+/** The limits in force; a limit given as undefined keeps its default (a missing setting must not lift it). */
+function limitsOf(given: Partial<BookingLimits> | undefined): BookingLimits {
+  const set = Object.entries(given ?? {}).filter(([, value]) => value !== undefined)
+  return { ...configuredBookingLimits(), ...Object.fromEntries(set) }
+}
+
+/**
+ * The checks of a slot for a requester: the resource is active, the slot is not in the past, not
+ * too long or too far ahead, and the requester's day is not full. `exceptId`: a booking being
+ * moved does not count against its own day. Inside the caller's transaction.
+ */
+function checkSlot(
+  db: Database,
+  slot: { resourceId: number; requesterId: number; startAt: string; endAt: string },
+  now: Date,
+  limits: BookingLimits,
+  exceptId = 0,
+): { ok: false; code: BookingErrorCode } | null {
+  const { startAt, endAt } = slot
+  const resource = getResource(db, slot.resourceId)
+  if (!resource || resource.active !== 1) return fail('resource_unavailable')
+  if (startAt < now.toISOString()) return fail('in_past')
+  if (Date.parse(endAt) - Date.parse(startAt) > limits.maxDurationMs) return fail('too_long')
+  if (Date.parse(startAt) - now.getTime() > limits.maxLookaheadMs) return fail('too_far_ahead')
+  const { count } = db
+    .prepare<[number, string, number], { count: number }>(
+      `SELECT COUNT(*) AS count FROM calendar_bookings
+       WHERE requester_id = ? AND status IN ('pending', 'approved') AND substr(start_at, 1, 10) = ?
+         AND id <> ?`,
+    )
+    .get(slot.requesterId, startAt.slice(0, 10), exceptId)!
+  if (count >= limits.maxPerRequesterPerDay) return fail('daily_limit')
+  return null
+}
+
 /**
  * Creates a pending booking after checking the slot and the limits, in one transaction. A pending
  * booking may overlap other bookings, approved ones too: a manager decides (design §5), and only
@@ -102,26 +137,14 @@ export function createBooking(
   options: { now?: Date; limits?: Partial<BookingLimits> } = {},
 ): BookingResult<{ booking: BookingRow }> {
   const now = options.now ?? new Date()
-  // A limit given as undefined keeps its default: a missing setting must not lift the limit.
-  const given = Object.entries(options.limits ?? {}).filter(([, value]) => value !== undefined)
-  const limits: BookingLimits = { ...configuredBookingLimits(), ...Object.fromEntries(given) }
+  const limits = limitsOf(options.limits)
   const startAt = toUtc(input.startAt)
   const endAt = toUtc(input.endAt)
   if (!startAt || !endAt || endAt <= startAt || input.eventUid === '') return fail('invalid_slot')
 
   const create = db.transaction((): BookingResult<{ booking: BookingRow }> => {
-    const resource = getResource(db, input.resourceId)
-    if (!resource || resource.active !== 1) return fail('resource_unavailable')
-    if (startAt < now.toISOString()) return fail('in_past')
-    if (Date.parse(endAt) - Date.parse(startAt) > limits.maxDurationMs) return fail('too_long')
-    if (Date.parse(startAt) - now.getTime() > limits.maxLookaheadMs) return fail('too_far_ahead')
-    const { count } = db
-      .prepare<[number, string], { count: number }>(
-        `SELECT COUNT(*) AS count FROM calendar_bookings
-         WHERE requester_id = ? AND status IN ('pending', 'approved') AND substr(start_at, 1, 10) = ?`,
-      )
-      .get(input.requesterId, startAt.slice(0, 10))!
-    if (count >= limits.maxPerRequesterPerDay) return fail('daily_limit')
+    const refused = checkSlot(db, { ...input, startAt, endAt }, now, limits)
+    if (refused) return refused
     const { liveCount } = db
       .prepare<[number], { liveCount: number }>(
         `SELECT COUNT(*) AS liveCount FROM calendar_bookings
@@ -147,6 +170,55 @@ export function createBooking(
     return { ok: true, booking }
   })
   return create.immediate()
+}
+
+/**
+ * Moves a pending or approved booking to a new slot, as its event moved (design §5). The slot is
+ * checked as a new booking's is (the live limit aside: it is the same booking), and the booking is
+ * pending again: a manager decides on the new time, or `approveFreeBooking` takes a free one for a
+ * resource without approval. `moved` is false when the slot did not change; nothing is written then.
+ */
+export function moveBookingSlot(
+  db: Database,
+  id: number,
+  slot: { startAt: string; endAt: string },
+  options: { now?: Date; limits?: Partial<BookingLimits> } = {},
+): BookingResult<{ booking: BookingRow; moved: boolean; previous: BookingRow }> {
+  const now = options.now ?? new Date()
+  const limits = limitsOf(options.limits)
+  const startAt = toUtc(slot.startAt)
+  const endAt = toUtc(slot.endAt)
+  if (!startAt || !endAt || endAt <= startAt) return fail('invalid_slot')
+  const move = db.transaction(
+    (): BookingResult<{ booking: BookingRow; moved: boolean; previous: BookingRow }> => {
+      const current = getBooking(db, id)
+      if (!current) return fail('not_found')
+      if (current.status !== 'pending' && current.status !== 'approved') {
+        return fail('invalid_transition')
+      }
+      if (current.start_at === startAt && current.end_at === endAt) {
+        return { ok: true, booking: current, moved: false, previous: current }
+      }
+      const refused = checkSlot(
+        db,
+        { resourceId: current.resource_id, requesterId: current.requester_id, startAt, endAt },
+        now,
+        limits,
+        id,
+      )
+      if (refused) return refused
+      const booking = db
+        .prepare<[string, string, number], BookingRow>(
+          `UPDATE calendar_bookings
+           SET start_at = ?, end_at = ?, status = 'pending', decided_at = NULL, approver_id = NULL,
+               orphaned_at = NULL, reconcile_attempts = 0
+           WHERE id = ? RETURNING *`,
+        )
+        .get(startAt, endAt, id)!
+      return { ok: true, booking, moved: true, previous: current }
+    },
+  )
+  return move.immediate()
 }
 
 function listWhere(

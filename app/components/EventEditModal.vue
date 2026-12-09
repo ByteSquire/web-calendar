@@ -47,6 +47,7 @@
           :note="resourceNote"
           :warnings="conflicts.lines.value"
           :disabled="pending"
+          @cancel="emit('cancelBooking')"
         />
       </form>
     </template>
@@ -85,6 +86,7 @@ import {
   validateEventForm,
   type EventForm,
 } from '~/utils/writes/event-form'
+import { isActiveBooking, marksHoldResource, shownStatus } from '~/utils/resources/event-booking'
 import { writableCalendars } from '~/utils/writes/rules'
 import type { ScopeChoice } from '~/utils/writes/types'
 
@@ -120,6 +122,8 @@ const emit = defineEmits<{
    * `calendarId`: the calendar to move the event to, only when the person chose another one.
    */
   submit: [changes: EventChanges, booking?: BookableResource[], calendarId?: string]
+  /** Cancel the booking the event's marks name; the caller does it and keeps the dialog open. */
+  cancelBooking: []
 }>()
 useBackDismiss(toRef(props, 'open'), () => emit('update:open', false))
 
@@ -137,16 +141,31 @@ const submitted = ref(false)
 // occurrence ("this event"); resources the event books already are shown, not offered again.
 const chosenResources = ref<string[]>([])
 const bookNow = ref(true)
+// The marks are a copy written at booking time: the status is the server's once it answered.
+const eventBooking = useEventBooking()
 const marks = computed(() => (props.event as ReadEvent | null)?.bookingMarks)
+const serverStatus = computed(() => eventBooking.statusOf(marks.value))
 const booked = computed(() => {
   const id = marks.value?.resourceId
   const resource = resources.value.find((item) => item.id === String(id))
-  return resource ? [{ name: resource.name, status: marks.value?.status }] : []
+  if (!resource) return []
+  return [
+    {
+      name: resource.name,
+      status: shownStatus(marks.value, serverStatus.value),
+      // Only a booking the server listed for the viewer (their own, or one they manage).
+      cancellable: isActiveBooking(serverStatus.value),
+    },
+  ]
 })
 const mayAddResources = computed(() => !props.event?.recurring || props.scope === 'this')
 const offered = computed(() =>
   mayAddResources.value
-    ? bookable.value.filter((item) => item.id !== String(marks.value?.resourceId))
+    ? bookable.value.filter(
+        (item) =>
+          !marksHoldResource(marks.value, serverStatus.value) ||
+          item.id !== String(marks.value?.resourceId),
+      )
     : [],
 )
 const resourceNote = computed(() =>
@@ -209,6 +228,7 @@ watch(
     submitted.value = false
     chosenResources.value = []
     bookNow.value = true
+    void eventBooking.load(marks.value)
   },
   { immediate: true },
 )

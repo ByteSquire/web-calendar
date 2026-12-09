@@ -226,6 +226,8 @@ export function createMockData(today: Temporal.PlainDate = Temporal.Now.plainDat
       allDay: false,
       status: 'confirmed',
       categoryIds: ['cat-focus'],
+      // Parallel to the incident review: both cards keep their organizer (e2e/organizer-badge.spec.ts).
+      organizer: { name: currentUser.name },
     }),
     makeEvent({
       id: 'evt-dentist',
@@ -321,6 +323,7 @@ export function createMockData(today: Temporal.PlainDate = Temporal.Now.plainDat
       allDay: false,
       status: 'confirmed',
       categoryIds: ['cat-work'],
+      organizer: { name: 'Robin Park' },
     }),
     makeEvent({
       id: 'evt-deploy',

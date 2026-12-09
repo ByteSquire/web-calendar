@@ -22,13 +22,14 @@ async function fillsByCalendar(page: Page): Promise<Map<string, Set<string>>> {
     .locator('[data-calendar-main] .app-evt-confirmed')
     .evaluateAll((elements) =>
       elements.map((element) => ({
-        text: element.textContent ?? '',
+        // The screen-reader label names the calendar (and the organizer last); the badge repeats it.
+        text: element.querySelector('.sr-only')?.textContent ?? element.textContent ?? '',
         fill: getComputedStyle(element).backgroundColor,
       })),
     )
   const fills = new Map<string, Set<string>>()
   for (const { text, fill } of entries) {
-    const name = /, Calendar (.+)$/.exec(text.trim())?.[1]
+    const name = /, Calendar (.+?)(?:, (?:organized|created) by .+)?$/.exec(text.trim())?.[1]
     expect(name, `an entry that names no calendar: ${text}`).toBeDefined()
     fills.set(name!, (fills.get(name!) ?? new Set()).add(fill))
   }

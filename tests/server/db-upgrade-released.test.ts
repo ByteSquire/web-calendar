@@ -5,7 +5,12 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { findCalendarLinkById, listCalendarLinksOfCalendar } from '../../server/db/calendar-links'
+import {
+  excludedCalendarIds,
+  findCalendarLinkById,
+  listCalendarLinksOfCalendar,
+  listLinksOfView,
+} from '../../server/db/calendar-links'
 import { createFilter, listFilters } from '../../server/db/filters'
 import { openDatabase } from '../../server/db/connection'
 import { isGroupManager, listGroupMembers } from '../../server/db/groups'
@@ -93,20 +98,27 @@ function expectHealthy(database: Database.Database): void {
 }
 
 describe('the migrations that were released', () => {
-  it.each(['v0.1.0', 'v0.2.0', 'v0.2.1', 'v0.3.0', 'v0.4.0', 'v0.6.0', 'v0.7.0', 'v0.8.0'])(
-    'are unchanged: %s',
-    (tag) => {
-      // A migration that a database has applied is never edited (the runner goes by name and would not
-      // run it again): a change is a new migration. Compare byte for byte with what was released.
-      const files = readdirSync(released(tag)).filter((name) => name !== 'data.sql')
-      expect(files.length).toBeGreaterThan(0)
-      for (const name of files) {
-        expect(readFileSync(join(migrationsDir, name), 'utf8'), name).toBe(
-          readFileSync(join(released(tag), name), 'utf8'),
-        )
-      }
-    },
-  )
+  it.each([
+    'v0.1.0',
+    'v0.2.0',
+    'v0.2.1',
+    'v0.3.0',
+    'v0.4.0',
+    'v0.6.0',
+    'v0.7.0',
+    'v0.8.0',
+    'v0.9.0',
+  ])('are unchanged: %s', (tag) => {
+    // A migration that a database has applied is never edited (the runner goes by name and would not
+    // run it again): a change is a new migration. Compare byte for byte with what was released.
+    const files = readdirSync(released(tag)).filter((name) => name !== 'data.sql')
+    expect(files.length).toBeGreaterThan(0)
+    for (const name of files) {
+      expect(readFileSync(join(migrationsDir, name), 'utf8'), name).toBe(
+        readFileSync(join(released(tag), name), 'utf8'),
+      )
+    }
+  })
 
   it('are all there, and no number is used twice', () => {
     const names = current().map((migration) => migration.name)
@@ -119,6 +131,7 @@ describe('the migrations that were released', () => {
       'v0.6.0',
       'v0.7.0',
       'v0.8.0',
+      'v0.9.0',
     )) {
       expect(names).toContain(migration.name)
     }
@@ -502,5 +515,30 @@ describe('updating from v0.8.0 (001 to 017)', () => {
       value: 'recurring',
       mode: 'hide',
     })
+  })
+})
+
+describe('updating from v0.9.0 (001 to 018)', () => {
+  it('finds nothing to do, keeps every row, and the code reads the view link and its exclusion', () => {
+    leftBy('v0.1.0', 'v0.2.0', 'v0.2.1', 'v0.3.0', 'v0.4.0', 'v0.6.0', 'v0.7.0', 'v0.8.0', 'v0.9.0')
+    db = openDatabase(path)
+    const before = snapshot(db)
+    expect(appliedMigrations(db)).toHaveLength(17)
+
+    // A later release adds its migrations here, like the tests above.
+    expect(upgradeDatabase(db, path, current())).toEqual({ applied: [], backup: null })
+    expectKept(before, db)
+    expectHealthy(db)
+
+    // alice's link to her view "Mine", without her calendar Work
+    expect(listLinksOfView(db, 2).map((link) => link.id)).toEqual([5])
+    expect(findCalendarLinkById(db, 5)).toMatchObject({
+      view_id: 2,
+      view_name: 'Mine',
+      collection_path: null,
+      calendar_id: null,
+      reads_as: 'maker',
+    })
+    expect([...excludedCalendarIds(db, 5)]).toEqual([1])
   })
 })

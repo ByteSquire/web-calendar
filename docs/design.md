@@ -861,11 +861,11 @@ and an **iCal reader**. Events are read **live** and no long-lived copy is kept.
   principal path is whatever Radicale returns; read it from
   `current-user-principal`). Cached for a few minutes.
 - **Event reads** — a `calendar-query` `REPORT` with a `time-range` for the visible
-  range and a week either side, one request per visible calendar, **at most 2 at a time** (after
-  0.8.3; 6 before). Kept in the SPA's memory for **30 s** per calendar (decided), cleared on refresh
+  range and a week either side, one request per visible calendar, **at most 2 at a time** (from
+  0.9.0; 6 before). Kept in the SPA's memory for **30 s** per calendar (decided), cleared on refresh
   and after the user's own writes; a cached answer, or a request still running, whose range
   **covers** a read answers it (`app/utils/caldav/reader.ts`).
-- **Reading ahead** (after 0.8.3) — once a view is shown, the loader reads the built-in calendars again
+- **Reading ahead** (0.9.0) — once a view is shown, the loader reads the built-in calendars again
   for a wider range in the background (`readAheadRange`: one view's length more on each side, a
   month view 31 days so that the month after February is held too, at most 42 days), so a step to
   the previous or next period is answered from the cache with no request, and the step reads ahead

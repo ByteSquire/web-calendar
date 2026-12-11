@@ -89,7 +89,7 @@ export function getPersonForAdmin(db: Database, id: number): PersonDetail | null
     links: listCalendarLinksOfUser(db, row.id).map((link) => ({
       id: link.id,
       label: link.label,
-      calendarName: link.calendar_name,
+      calendarName: link.calendar_name ?? link.view_name ?? '',
       level: link.level,
       createdAt: link.created_at,
       lastUsedAt: link.last_used_at,

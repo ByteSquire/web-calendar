@@ -7,7 +7,7 @@ import {
   deleteCalendar,
   refuseDefaultCalendar,
 } from '../../utils/calendars/manage'
-import { ownCalendarPath } from '../../utils/links/service'
+import { ownCalendarPath } from '../../utils/links/paths'
 import { isShareName } from '../../utils/sharing/names'
 
 const MAX_HREF = 500

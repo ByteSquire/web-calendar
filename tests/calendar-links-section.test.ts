@@ -284,3 +284,88 @@ describe('removing a link', () => {
     await vi.waitFor(() => expect(document.activeElement?.textContent?.trim()).toBe('Links'))
   })
 })
+
+describe('view links', () => {
+  it('on the access page, name their view, and "Remove" takes only this calendar out of them', async () => {
+    links = [link(5, { label: 'Family', calendarName: 'Week plan', viewId: 9, readsAs: 'maker' })]
+    const removed: string[] = []
+    const previous = backend.override!
+    backend.override = (call) => {
+      if (call.method === 'DELETE' && call.path === '/api/admin/access/calendars/7/links/5') {
+        removed.push(call.path)
+        links = []
+        return reply.json({ removed: { id: 5, calendarId: 7 } })
+      }
+      return previous(call)
+    }
+    await mountLinks()
+    expect(rows()[0]!.textContent).toContain('Link of the view Week plan')
+    requireButton('Details of Family').click()
+    await vi.waitFor(() => expect(dialog()).not.toBeNull())
+    requireButton('Remove Team from link Family').click()
+    await vi.waitFor(() => expect(document.querySelectorAll('[role="dialog"]').length).toBe(2))
+    const confirm = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((item) =>
+      item.textContent?.includes('Remove Team from the link “Family”?'),
+    )!
+    expect(confirm.textContent).toContain('never this one again')
+    requireButton('Remove calendar', confirm).click()
+    await vi.waitFor(() => expect(removed).toHaveLength(1))
+    await vi.waitFor(() => expect(rows()).toHaveLength(0))
+    expect(backend.callsTo('DELETE', '/api/admin/access/links/5')).toHaveLength(0)
+    await vi.waitFor(() => expect(toasts()).toContain('Team removed from the link “Family”.'))
+  })
+
+  it('in Settings, are made with the view chosen from its menu, and name what admins took out', async () => {
+    const OWN = '/api/calendar-links'
+    const posted: unknown[] = []
+    links = [
+      link(6, {
+        label: 'Family',
+        calendarName: 'Week plan',
+        calendarId: null,
+        viewId: 9,
+        readsAs: 'maker',
+        excluded: ['Work'],
+      }),
+    ]
+    backend.override = (call) => {
+      if (call.method === 'GET' && call.path === OWN) return reply.json({ links })
+      if (call.method === 'POST' && call.path === OWN) {
+        posted.push(call.body)
+        const made = link(21, {
+          label: 'Week plan',
+          calendarName: 'Week plan',
+          calendarId: null,
+          viewId: 9,
+          readsAs: 'maker',
+        })
+        return reply.json({ link: made }, 201)
+      }
+      return undefined
+    }
+    const Own = defineComponent({
+      render: () =>
+        h(UApp, null, {
+          default: () =>
+            h(CalendarLinks, {
+              title: 'Links',
+              calendarItems: [{ label: 'Work', value: '/caldav/alice/work/' }],
+              viewItems: [{ label: 'Week plan', value: 'view:9' }],
+              initialView: 'view:9',
+            }),
+        }),
+    })
+    app = await mountSuspended(Own, { attachTo: document.body })
+    await vi.waitFor(() => expect(backend.callsTo('GET', OWN)).toHaveLength(1))
+    await vi.waitFor(() => expect(rows()).toHaveLength(1))
+    expect(rows()[0]!.textContent).toContain('View Week plan')
+    expect(rows()[0]!.textContent).toContain('without Work, removed by an admin')
+
+    await vi.waitFor(() => expect(dialog()?.querySelector('form')).toBeTruthy())
+    expect(dialog()!.textContent).toContain('The link shows the calendars of the view')
+    type(field('Password', dialog()!), 'correct horse')
+    requireButton('Create link', dialog()!).click()
+    await vi.waitFor(() => expect(posted).toHaveLength(1))
+    expect(posted[0]).toEqual({ viewId: 9, level: 'read', password: 'correct horse' })
+  })
+})

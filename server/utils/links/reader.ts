@@ -4,8 +4,11 @@
 // server-side expansion of series (level `read`), and a free-busy-query REPORT (level
 // `free_busy`). Nothing that writes, and no other path than the one given. A 403 or 404 means the
 // principal cannot read the calendar (any more): a share or a membership that ended ends the link.
+// A view link also lists the principal's home once per read (a depth-1 PROPFIND of `/<principal>/`)
+// for the names and colours of its calendars.
 import {
   createStoreSend,
+  decodedHref,
   escapeXml,
   responses,
   tagText,
@@ -30,7 +33,13 @@ export type CalendarFreeBusy =
   | { kind: 'no_collection' }
   | { kind: 'error' }
 
+/** The calendars of a home, by their decoded store path (`/<home>/<calendar>/`). */
+export type HomeListing =
+  { kind: 'ok'; calendars: Map<string, { name: string; color: string | null }> } | { kind: 'error' }
+
 export interface LinkReader {
+  /** The calendars in the principal's own home, with their names and colours. */
+  home(principal: string): Promise<HomeListing>
   /** The name and colour of the calendar, as `principal` sees it. */
   probe(principal: string, path: string): Promise<CalendarProbe>
   /** The calendar objects with events in `[start, end)`, as stored (the page expands series). */
@@ -52,6 +61,22 @@ export function caldavUtc(date: Date): string {
 
 const COLOR = /^#[0-9a-fA-F]{6}/
 
+/** The decoded store path of a response's href (`/<home>/<calendar>/`); null for anything else. */
+function storePathOf(href: string): string | null {
+  let path = href.trim()
+  if (/^https?:\/\//i.test(path)) {
+    try {
+      path = new URL(path).pathname
+    } catch {
+      return null
+    }
+  }
+  const decoded = decodedHref(path)
+  if (!decoded) return null
+  const withSlash = decoded.endsWith('/') ? decoded : `${decoded}/`
+  return withSlash.split('/').length === 4 ? withSlash : null
+}
+
 export function createLinkReader(options: EventReaderOptions): LinkReader {
   const send = createStoreSend(options)
 
@@ -59,6 +84,29 @@ export function createLinkReader(options: EventReaderOptions): LinkReader {
     code === 403 ? 'forbidden' : code === 404 ? 'no_collection' : 'error'
 
   return {
+    async home(principal) {
+      const answer = await send(
+        principal,
+        'PROPFIND',
+        `/${principal}/`,
+        '1',
+        '<?xml version="1.0"?><D:propfind xmlns:D="DAV:" xmlns:ICAL="http://apple.com/ns/ical/"><D:prop><D:displayname/><D:resourcetype/><ICAL:calendar-color/></D:prop></D:propfind>',
+      )
+      if (!answer || answer.status !== 207) return { kind: 'error' }
+      const calendars = new Map<string, { name: string; color: string | null }>()
+      for (const block of responses(answer.text)) {
+        if (!/<(?:[\w-]+:)?calendar\s*\/>/i.test(block)) continue
+        const path = storePathOf(tagText(block, 'href') ?? '')
+        if (!path || path.split('/')[1] !== principal) continue
+        const colour = COLOR.exec(tagText(block, 'calendar-color') ?? '')?.[0] ?? null
+        calendars.set(path, {
+          name: tagText(block, 'displayname') ?? '',
+          color: colour ? colour.toLowerCase() : null,
+        })
+      }
+      return { kind: 'ok', calendars }
+    },
+
     async probe(principal, path) {
       const answer = await send(
         principal,

@@ -9,7 +9,9 @@ import {
   createLinkSession,
   readLinkSession,
 } from '../../server/utils/links/session'
-import { ownCalendarPath, parseRange, slugHashOf } from '../../server/utils/links/service'
+import { createLinkReader } from '../../server/utils/links/reader'
+import { ownCalendarPath } from '../../server/utils/links/paths'
+import { parseRange, slugHashOf } from '../../server/utils/links/service'
 
 const SUB = '189c6a24-f9cb-437b-8f58-b5cc8d7f909e'
 
@@ -177,5 +179,60 @@ describe('the time range of a read', () => {
     ]) {
       expect(parseRange(from, to).ok, `${from} ${to}`).toBe(false)
     }
+  })
+})
+
+describe('the home a view link lists', () => {
+  const SUB = '189c6a24-f9cb-437b-8f58-b5cc8d7f909e'
+  const multistatus = (blocks: string[]) =>
+    `<?xml version="1.0"?><multistatus xmlns="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav" xmlns:ICAL="http://apple.com/ns/ical/">${blocks.join('')}</multistatus>`
+  const block = (href: string, props: string) =>
+    `<response><href>${href}</href><propstat><prop>${props}</prop><status>HTTP/1.1 200 OK</status></propstat></response>`
+
+  it('names the calendars of the principal’s own home by their decoded path, nothing else', async () => {
+    const sent: { url: string; user: string | null; depth: string | null }[] = []
+    const reader = createLinkReader({
+      baseUrl: 'http://radicale:5232',
+      fetch: async (input, init) => {
+        const headers = new Headers(init?.headers)
+        sent.push({
+          url: String(input),
+          user: headers.get('x-remote-user'),
+          depth: headers.get('depth'),
+        })
+        return new Response(
+          multistatus([
+            block(`/${SUB}/`, '<resourcetype><collection/></resourcetype>'),
+            block(
+              `/${SUB}/Team%20plan/`,
+              '<resourcetype><collection/><C:calendar/></resourcetype><displayname>Team plan</displayname><ICAL:calendar-color>#16A34AFF</ICAL:calendar-color>',
+            ),
+            block(
+              `http://radicale:5232/${SUB}/work`,
+              '<resourcetype><collection/><C:calendar/></resourcetype>',
+            ),
+            block(`/${SUB}/book/`, '<resourcetype><collection/></resourcetype>'),
+            block('/someone-else/cal/', '<resourcetype><collection/><C:calendar/></resourcetype>'),
+          ]),
+          { status: 207 },
+        )
+      },
+    })
+    const listing = await reader.home(SUB)
+    expect(sent).toEqual([{ url: `http://radicale:5232/${SUB}/`, user: SUB, depth: '1' }])
+    expect(listing.kind).toBe('ok')
+    if (listing.kind !== 'ok') return
+    expect([...listing.calendars]).toEqual([
+      [`/${SUB}/Team plan/`, { name: 'Team plan', color: '#16a34a' }],
+      [`/${SUB}/work/`, { name: '', color: null }],
+    ])
+  })
+
+  it('is an error when Radicale does not answer with a multistatus', async () => {
+    const reader = createLinkReader({
+      baseUrl: 'http://radicale:5232',
+      fetch: async () => new Response('', { status: 403 }),
+    })
+    expect(await reader.home(SUB)).toEqual({ kind: 'error' })
   })
 })

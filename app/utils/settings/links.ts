@@ -14,6 +14,8 @@ export const MAX_LINK_LABEL_LENGTH = 100
  */
 export const MAX_LINKS_PER_PERSON = 50
 export const MAX_LINKS_PER_CALENDAR = 50
+/** The server's default (NUXT_LIMITS_CALENDARS_PER_LINK): calendars of a view a view link shows. */
+export const MAX_CALENDARS_PER_LINK = 20
 
 /** A link shows what a share at the same level shows; links cannot write. */
 export type LinkLevel = Exclude<AccessPermission, 'write'>
@@ -30,6 +32,10 @@ export interface CalendarLinkItem {
   calendarColor: string | null
   /** The calendar of the access page, when the link is to one. */
   calendarId: number | null
+  /** The view of a view link (then `calendarName` is the view's name); null for one calendar. */
+  viewId: number | null
+  /** For a view link in its maker's list: the calendars admins took out of it. */
+  excluded?: string[]
   level: LinkLevel
   /** `maker`: reads as the person who made it (Settings); `owner`: as the calendar's owner. */
   readsAs: 'maker' | 'owner'
@@ -46,6 +52,11 @@ export interface LinkEndpoints {
   create: string
   item: (id: number) => string
   reveal: (id: number) => string
+}
+
+/** On the access page: takes the page's calendar out of a view link (the link stays). */
+export function viewLinkCalendarEndpoint(calendarId: number, linkId: number): string {
+  return `/api/admin/access/calendars/${calendarId}/links/${linkId}`
 }
 
 export function linkEndpoints(calendarId?: number): LinkEndpoints {
@@ -89,6 +100,7 @@ export function validateLinkLabel(value: string): string | undefined {
 
 const LINK_FIELDS = {
   calendarHref: N_('The calendar'),
+  viewId: N_('The view'),
   label: N_('The label'),
   level: N_('The access level'),
   password: N_('The password'),

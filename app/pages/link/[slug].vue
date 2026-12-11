@@ -5,6 +5,9 @@
   session lasts 8 hours and is kept for this tab only (sessionStorage); after that, or when the link
   was removed, the page says so. The calendar view, the top bar and the event sheet are the app's
   own, made read-only by `useCalendarLinkView()`.
+  A view link (design §8 "View links") shows several calendars: each read names them (a key that
+  says nothing of the calendar, its name and colour), and a row of switches above the calendar shows
+  or hides each one, for this page only.
 -->
 <template>
   <div v-if="opened" class="app-shell link-view">
@@ -15,6 +18,22 @@
     >
     <TopBar />
     <main id="main-content" tabindex="-1" class="main-area focus:outline-none" :aria-busy="loading">
+      <fieldset
+        v-if="viewCalendars.length > 0"
+        data-link-calendars
+        class="mx-2 mt-2 flex flex-wrap items-center gap-x-4 gap-y-1"
+      >
+        <legend class="sr-only">{{ t('Calendars') }}</legend>
+        <USwitch
+          v-for="calendar in viewCalendars"
+          :key="calendar.id"
+          :model-value="!hidden.has(calendar.id)"
+          :label="calendar.name"
+          :ui="{ root: 'min-h-11 items-center', base: 'data-[state=checked]:bg-(--link-calendar)' }"
+          :style="{ '--link-calendar': calendar.color }"
+          @update:model-value="(on: boolean) => toggle(calendar.id, on)"
+        />
+      </fieldset>
       <UAlert
         v-if="readProblem"
         class="m-2"
@@ -75,6 +94,7 @@
 import { t } from '~/utils/i18n'
 import {
   LINK_CALENDAR_ID,
+  viewCalendarId,
   failureOf,
   fetchLinkRead,
   linkEvents,
@@ -82,9 +102,12 @@ import {
   readStoredSession,
   storeSession,
   type LinkFailure,
+  type LinkRead,
   type LinkSession,
 } from '~/utils/links/page'
+import { paletteColor } from '~/utils/live/palette'
 import { loadRange, rangeKey } from '~/utils/live/range'
+import type { Calendar } from '../../../shared/types/calendar'
 
 definePageMeta({ layout: false })
 
@@ -123,21 +146,56 @@ const FAILURES: Record<LinkFailure, () => string> = {
 const failure = computed(() => (failureKind.value ? FAILURES[failureKind.value]() : null))
 const gone = computed(() => failureKind.value === 'unavailable')
 
-/** The calendar of the link is the only one in the view. */
+/** The calendars of a view link, as the last read named them; empty for a link to one calendar. */
+const viewCalendars = ref<Calendar[]>([])
+/** The calendars of a view link the visitor switched off, on this page. */
+const hidden = reactive(new Set<string>())
+
+function shownIds(): string[] {
+  return viewCalendars.value.map((calendar) => calendar.id).filter((id) => !hidden.has(id))
+}
+
+function toggle(id: string, on: boolean) {
+  if (on) hidden.delete(id)
+  else hidden.add(id)
+  state.visibleCalendarIds.value = shownIds()
+}
+
+/** The calendars a read of a view link named: the view may have changed since the last one. */
+function showViewCalendars(read: LinkRead) {
+  if (!('kind' in read)) return
+  viewCalendars.value = read.calendars.map((calendar, index) => ({
+    id: viewCalendarId(calendar.key),
+    name: calendar.name,
+    type: 'caldav',
+    color: calendar.color ?? paletteColor(index),
+    defaultVisible: true,
+    readOnly: true,
+  }))
+  state.calendars.value = viewCalendars.value
+  state.visibleCalendarIds.value = shownIds()
+}
+
+/** The calendar of the link is the only one in the view; a view link's come with its reads. */
 function show(next: LinkSession) {
   session.value = next
   linkView.value = next.calendar
-  state.calendars.value = [
-    {
-      id: LINK_CALENDAR_ID,
-      name: next.calendar.name,
-      type: 'caldav',
-      color: next.calendar.color ?? '#2563eb',
-      defaultVisible: true,
-      readOnly: true,
-    },
-  ]
-  state.visibleCalendarIds.value = [LINK_CALENDAR_ID]
+  viewCalendars.value = []
+  hidden.clear()
+  state.calendars.value =
+    next.kind === 'view'
+      ? []
+      : [
+          {
+            id: LINK_CALENDAR_ID,
+            name: next.calendar.name,
+            type: 'caldav',
+            color: next.calendar.color ?? '#2563eb',
+            defaultVisible: true,
+            readOnly: true,
+          },
+        ]
+  state.visibleCalendarIds.value = next.kind === 'view' ? [] : [LINK_CALENDAR_ID]
   state.views.value = []
   state.categories.value = []
   state.filters.value = []
@@ -182,6 +240,7 @@ async function load() {
     const read = await fetchLinkRead(slug.value, current.token, range)
     if (mine !== loadCount) return
     readProblem.value = null
+    showViewCalendars(read)
     state.events.value = linkEvents(read, {
       displayTimeZone: displayTimeZone.value,
       orgTimeZone: orgTimeZone.value,

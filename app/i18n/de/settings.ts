@@ -449,8 +449,8 @@ export const settings: Readonly<Record<string, string>> = {
     'Nach {count} Fehlern in Folge gestoppt. {message}',
 
   // Calendar links
-  'Give people without an account a view of one of your calendars, behind a password. A link shows what a share at its access level shows: the busy times only, or all events with their details.':
-    'Gib Menschen ohne Konto Einblick in einen deiner Kalender, geschützt durch ein Passwort. Ein Link zeigt dasselbe wie eine Freigabe mit der gleichen Zugriffsstufe: nur die belegten Zeiten oder alle Termine mit ihren Details.',
+  'Give people without an account a view of one of your calendars, or of the calendars of one of your views, behind a password. A link shows what a share at its access level shows: the busy times only, or all events with their details.':
+    'Gib Menschen ohne Konto Einblick in einen deiner Kalender oder in die Kalender einer deiner Ansichten, geschützt durch ein Passwort. Ein Link zeigt dasselbe wie eine Freigabe mit der gleichen Zugriffsstufe: nur die belegten Zeiten oder alle Termine mit ihren Details.',
   'It shows no more than you can see, and stops working when you lose access to the calendar or do not sign in to this app for {days}.':
     'Er zeigt nie mehr, als du sehen kannst, und funktioniert nicht mehr, wenn du den Zugriff auf den Kalender verlierst oder dich {days} lang nicht in dieser App anmeldest.',
   'Create link': 'Link erstellen',
@@ -483,6 +483,25 @@ export const settings: Readonly<Record<string, string>> = {
   'show the password': 'Das Anzeigen des Passworts',
   'You see this calendar as busy times only, so a link to it can show busy times only.':
     'Du siehst von diesem Kalender nur die belegten Zeiten, also kann auch ein Link dazu nur diese zeigen.',
+  'Calendar or view': 'Kalender oder Ansicht',
+  'Choose a calendar or view': 'Kalender oder Ansicht wählen',
+  'Choose a calendar or view.': 'Wähle einen Kalender oder eine Ansicht.',
+  'The link shows the calendars of the view that you can see, as the view is at each visit, at most {max}. A calendar you see as busy times only shows busy times. Subscriptions, other accounts and resources are left out.':
+    'Der Link zeigt die Kalender der Ansicht, die du sehen kannst, so wie die Ansicht bei jedem Besuch ist, höchstens {max}. Ein Kalender, von dem du nur die belegten Zeiten siehst, zeigt nur belegte Zeiten. Abonnements, andere Konten und Ressourcen bleiben außen vor.',
+  'Remove this calendar from the link': 'Diesen Kalender aus dem Link entfernen',
+  'Remove {calendar} from link {label}': '{calendar} aus Link {label} entfernen',
+  'Remove {calendar} from the link “{label}”?': '{calendar} aus dem Link „{label}“ entfernen?',
+  'The link shows the other calendars of its view, but never this one again, also while the view holds it. Its maker sees that an admin removed it. This cannot be undone.':
+    'Der Link zeigt die anderen Kalender seiner Ansicht, diesen aber nie wieder, auch solange die Ansicht ihn enthält. Wer den Link erstellt hat, sieht, dass ein Admin ihn entfernt hat. Das lässt sich nicht rückgängig machen.',
+  'Remove calendar': 'Kalender entfernen',
+  'Link of the view {name}': 'Link der Ansicht {name}',
+  'View {name}': 'Ansicht {name}',
+  'without {calendars}, removed by an admin': 'ohne {calendars}, von einem Admin entfernt',
+  '{calendar} removed from the link “{label}”.': '{calendar} aus dem Link „{label}“ entfernt.',
+  'This view has no calendar a link can show. A link shows only calendars of this app that you see in your sidebar.':
+    'Diese Ansicht hat keinen Kalender, den ein Link zeigen kann. Ein Link zeigt nur Kalender dieser App, die du in deiner Seitenleiste siehst.',
+  'This view no longer exists.': 'Diese Ansicht gibt es nicht mehr.',
+  'The view': 'Die Ansicht',
   'Calendar links': 'Kalenderlinks',
   Address: 'Adresse',
   'Who is the link for? Optional; the calendar name if empty.':

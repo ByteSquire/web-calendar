@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { busyPeriods, freeBusyEvents } from '../app/utils/ical/free-busy'
-import { failureOf, linkEvents } from '../app/utils/links/page'
+import { failureOf, linkEvents, viewCalendarId } from '../app/utils/links/page'
 
 const range = { start: new Date('2026-10-26T00:00:00Z'), end: new Date('2026-11-02T00:00:00Z') }
 const context = { displayTimeZone: 'Europe/Berlin', orgTimeZone: 'Europe/Berlin', range }
@@ -108,6 +108,50 @@ describe('the events of a calendar link page at "Busy times only"', () => {
       start: '2026-10-29T10:00:00',
       end: '2026-10-29T11:00:00',
     })
+  })
+})
+
+describe('the events of a view link page', () => {
+  it('are on a calendar per key, each at the level the server sent for it', () => {
+    const events = linkEvents(
+      {
+        kind: 'view',
+        level: 'read',
+        calendars: [
+          { key: 'k1', name: 'Work', color: null, level: 'read', objects: [object('a', 'Plan')] },
+          {
+            key: 'k2',
+            name: 'Team',
+            color: '#16a34a',
+            level: 'free_busy',
+            freeBusy: freeBusy('FREEBUSY;FBTYPE=BUSY:20261029T090000Z/20261029T100000Z'),
+          },
+        ],
+      },
+      context,
+    )
+    expect(events.map(({ calendarId, title }) => ({ calendarId, title }))).toEqual([
+      { calendarId: viewCalendarId('k1'), title: 'Plan' },
+      { calendarId: viewCalendarId('k2'), title: '' },
+    ])
+  })
+
+  it('keep two calendars apart that hold an event of the same object name', () => {
+    const events = linkEvents(
+      {
+        kind: 'view',
+        level: 'read',
+        calendars: ['k1', 'k2'].map((key) => ({
+          key,
+          name: key,
+          color: null,
+          level: 'read' as const,
+          objects: [object(`same-${key}`, 'Same')],
+        })),
+      },
+      context,
+    )
+    expect(new Set(events.map((event) => event.id)).size).toBe(2)
   })
 })
 

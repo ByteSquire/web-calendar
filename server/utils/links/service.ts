@@ -10,27 +10,29 @@
 // the collection's owner (made by an admin on the access page, like an access rule of the calendar).
 import { createHash, randomBytes } from 'node:crypto'
 import type { Database } from 'better-sqlite3'
-import { sharedCalendarId } from '../../../shared/utils/shared-calendar-name'
 import type { TokenHashKeys } from '../../db/app-tokens'
 import {
   countCalendarLinks,
   countCalendarLinksOfCalendar,
   findCalendarLinkBySlugHash,
   insertCalendarLink,
+  isSingleCalendarLink,
   touchCalendarLink,
   type CalendarLinkWithMaker,
   type LinkLevel,
 } from '../../db/calendar-links'
 import type { CalendarRow } from '../../db/types'
+import { findViewVisibleTo } from '../../db/views'
 import { ApiError, conflict, toBadRequest, upstreamFailed } from '../api/errors'
 import { FieldErrors, finish, readObject, readText, type Parsed } from '../api/validation'
 import { signinCutoff } from '../auth/window'
 import { configuredLimit } from '../configured-limits'
-import { PathRejection, resolvePublicPath } from '../gateway/paths'
+import { calendarIdOfPath, ownCalendarPath, ownerOfPath } from './paths'
 import { passwordProblem, verifyPassword } from './password'
 import type { LinkReader } from './reader'
 import { openLinkSecret, sealLinkSecret } from './secret'
 import { createLinkSession, readLinkSession, type LinkSession } from './session'
+import { readViewCalendars, viewCalendarsOf, ViewReadFailed, type ViewLinkRead } from './view'
 
 export const MAX_LABEL_LENGTH = 100
 const MAX_HREF_LENGTH = 600
@@ -60,13 +62,35 @@ function readLinkFields(object: Record<string, unknown>, errors: FieldErrors): P
   }
 }
 
-/** `{ calendarHref, level, label?, password }`: a link made in Settings. */
-export function parseLinkCreate(body: unknown): Parsed<LinkInput & { calendarHref: string }> {
+/** What a link made in Settings shows: one calendar (its address in the app) or one view. */
+export type LinkTarget = { calendarHref: string } | { viewId: number }
+
+/**
+ * `{ calendarHref | viewId, level, label?, password }`: a link made in Settings, to one calendar or
+ * to one view (a view link), never both.
+ */
+export function parseLinkCreate(body: unknown): Parsed<LinkInput & LinkTarget> {
   const errors = new FieldErrors()
   const object = readObject(body, errors)
-  const calendarHref = readText(object.calendarHref, 'calendarHref', MAX_HREF_LENGTH, errors)
+  let target: LinkTarget | undefined
+  if (object.viewId !== undefined && object.viewId !== null) {
+    if (object.calendarHref !== undefined && object.calendarHref !== null) {
+      errors.add('viewId', 'give a calendar or a view, not both')
+    } else if (
+      typeof object.viewId !== 'number' ||
+      !Number.isSafeInteger(object.viewId) ||
+      object.viewId < 1
+    ) {
+      errors.add('viewId', 'must be the id of a view')
+    } else {
+      target = { viewId: object.viewId }
+    }
+  } else {
+    const calendarHref = readText(object.calendarHref, 'calendarHref', MAX_HREF_LENGTH, errors)
+    if (calendarHref !== undefined) target = { calendarHref }
+  }
   const fields = readLinkFields(object, errors)
-  return finish(errors, () => ({ ...(fields as LinkInput), calendarHref: calendarHref! }))
+  return finish(errors, () => ({ ...(fields as LinkInput), ...target! }))
 }
 
 /** `{ level, label?, password }`: a link an admin makes on the access page. */
@@ -75,49 +99,6 @@ export function parseAdminLinkCreate(body: unknown): Parsed<LinkInput> {
   const fields = readLinkFields(readObject(body, errors), errors)
   return finish(errors, () => fields as LinkInput)
 }
-
-/**
- * The store path of a calendar in the caller's own home, from the address the app uses for it
- * (`/caldav/<sub>/<calendar>/`), decoded. Null for anything else: another person's home, a path that
- * is not one calendar, or one the gateway would refuse. Shared and group calendars are in the
- * member's own home too (Radicale maps them there).
- */
-export function ownCalendarPath(href: string, sub: string): string | null {
-  let upstream: string
-  try {
-    upstream = resolvePublicPath(href, { allowQuery: false }).upstreamPath
-  } catch (error) {
-    if (error instanceof PathRejection) return null
-    throw error
-  }
-  const segments = upstream.split('/').slice(1)
-  if (segments.length !== 3 || segments[2] !== '') return null
-  const [home, calendar] = segments.map((segment) => decodeURIComponent(segment))
-  if (home !== sub || !calendar) return null
-  return `/${home}/${calendar}/`
-}
-
-/**
- * The calendar of the access page a path in a person's home is: a share is named after the
- * calendar's id (`shared-<id>[-group]`), an own calendar is found by its collection path.
- */
-export function calendarIdOfPath(db: Database, path: string): number | null {
-  const name = path.split('/')[2] ?? ''
-  const shared = sharedCalendarId(name)
-  const id =
-    shared ??
-    (
-      db
-        .prepare<[string], { id: number }>('SELECT id FROM calendars WHERE collection_path = ?')
-        .get(path) ?? null
-    )?.id ??
-    null
-  if (id === null) return null
-  return db.prepare('SELECT 1 FROM calendars WHERE id = ?').get(id) ? id : null
-}
-
-/** The principal that owns a collection: the first segment of its path. */
-export const ownerOfPath = (path: string): string => path.split('/')[1] ?? ''
 
 export const slugHashOf = (slug: string): string =>
   createHash('sha256').update(slug, 'utf8').digest('hex')
@@ -158,39 +139,62 @@ async function checkLevel(
   return answer.kind === 'ok' ? 'ok' : 'denied'
 }
 
+type LinkFields =
+  | {
+      path: string
+      calendarId: number | null
+      readsAs: 'maker' | 'owner'
+      name: string
+      color: string | null
+    }
+  | { viewId: number; name: string }
+
 async function insertLink(
   ctx: CreateContext,
-  fields: {
-    path: string
-    calendarId: number | null
-    readsAs: 'maker' | 'owner'
-    name: string
-    color: string | null
-  },
+  fields: LinkFields,
   input: LinkInput,
+  /** Checked again in the transaction of the insert: a limit another request may have used up. */
+  check?: () => void,
 ): Promise<{ link: CalendarLinkWithMaker; slug: string }> {
   const slug = randomBytes(32).toString('base64url')
   const slugHash = slugHashOf(slug)
   const passwordHash = await ctx.hashPassword(input.password)
-  const name = (fields.name || fields.path.split('/')[2] || 'Calendar').slice(0, 200)
+  const name =
+    'path' in fields
+      ? (fields.name || fields.path.split('/')[2] || 'Calendar').slice(0, 200)
+      : fields.name || 'View'
   const link = ctx.atomic(() => {
+    check?.()
     const created = insertCalendarLink(ctx.db, {
       userId: ctx.userId,
-      collectionPath: fields.path,
-      calendarName: name,
-      calendarColor: fields.color,
+      ...('path' in fields
+        ? {
+            collectionPath: fields.path,
+            calendarName: name,
+            calendarColor: fields.color,
+            readsAs: fields.readsAs,
+            calendarId: fields.calendarId,
+            viewId: null,
+          }
+        : {
+            collectionPath: null,
+            calendarName: null,
+            calendarColor: null,
+            readsAs: 'maker' as const,
+            calendarId: null,
+            viewId: fields.viewId,
+          }),
       label: input.label ?? name.slice(0, MAX_LABEL_LENGTH),
       slugHash,
       passwordHash,
       level: input.level,
-      readsAs: fields.readsAs,
-      calendarId: fields.calendarId,
       secretSealed: sealLinkSecret(ctx.keyring, slugHash, { slug, password: input.password }),
     })
     ctx.audit('calendar_link.created', `calendar_link:${created.id}`, {
       linkId: created.id,
-      calendar: created.collection_path,
-      calendarId: created.calendar_id,
+      ...(created.view_id !== null
+        ? { viewId: created.view_id }
+        : { calendar: created.collection_path, calendarId: created.calendar_id }),
       level: created.level,
       readsAs: created.reads_as,
       label: created.label,
@@ -242,6 +246,50 @@ export async function createCalendarLink(
   )
 }
 
+/**
+ * A view link made in Settings, to one of the caller's views or an admin view: it shows the
+ * calendars of the view the caller can read (server/utils/links/view.ts). Refused while none of the
+ * view's calendars is one it can show, or a "Can view" link while the caller sees every one of them
+ * as busy times only.
+ */
+export async function createViewLink(
+  ctx: CreateContext & { sub: string },
+  input: LinkInput & { viewId: number },
+): Promise<{ link: CalendarLinkWithMaker; slug: string }> {
+  const view = findViewVisibleTo(ctx.db, ctx.userId, input.viewId)
+  if (!view) throw fieldError('viewId', 'must be one of your views')
+  const checkUserLimit = () => {
+    const max = configuredLimit('linksPerUser')
+    if (countCalendarLinks(ctx.db, ctx.userId) >= max) {
+      throw conflict('limit_reached', `You can have at most ${max} calendar links`, { max })
+    }
+  }
+  checkUserLimit()
+  const calendars = viewCalendarsOf(ctx.db, view, ctx.sub)
+  let shows = false
+  for (const { path } of calendars) {
+    if ((await checkLevel(ctx, ctx.sub, path, input.level)) === 'ok') {
+      shows = true
+      break
+    }
+  }
+  if (!shows && input.level === 'read') {
+    for (const { path } of calendars) {
+      if ((await checkLevel(ctx, ctx.sub, path, 'free_busy')) === 'ok') {
+        shows = true
+        break
+      }
+    }
+  }
+  if (!shows) {
+    throw fieldError(
+      'viewId',
+      'has no calendar a link can show: only calendars of this app in your own home count',
+    )
+  }
+  return insertLink(ctx, { viewId: view.id, name: view.name }, input, checkUserLimit)
+}
+
 function checkCalendarLimit(db: Database, calendarId: number): void {
   const max = configuredLimit('linksPerCalendar')
   if (countCalendarLinksOfCalendar(db, calendarId) >= max) {
@@ -274,12 +322,21 @@ export async function createAdminCalendarLink(
 }
 
 /** A link as its maker and admins see it in a list: the address when it can be shown, no password. */
-export function linkView(keyring: TokenHashKeys, link: CalendarLinkWithMaker) {
+export function linkView(
+  keyring: TokenHashKeys,
+  link: CalendarLinkWithMaker,
+  /** For a view link in its maker's list: the calendars admins took out of it. */
+  extra: { excluded?: string[] } = {},
+) {
   const secret = openLinkSecret(keyring, link.slug_hash, link.secret_sealed)
   return {
     id: link.id,
     label: link.label,
-    calendarName: link.calendar_name,
+    /** The calendar's name, or the view's (as it is now) for a view link. */
+    calendarName: link.calendar_name ?? link.view_name ?? '',
+    /** The view of a view link; null for a link to one calendar. */
+    viewId: link.view_id,
+    ...(extra.excluded ? { excluded: extra.excluded } : {}),
     calendarColor: link.calendar_color,
     calendarId: link.calendar_id,
     level: link.level,
@@ -331,7 +388,9 @@ export interface PublicContext {
 
 /** The principal a link reads as. */
 const readerOf = (link: CalendarLinkWithMaker): string =>
-  link.reads_as === 'owner' ? ownerOfPath(link.collection_path) : link.maker_sub
+  link.reads_as === 'owner' && link.collection_path !== null
+    ? ownerOfPath(link.collection_path)
+    : link.maker_sub
 
 /**
  * The link of a slug, if it may be used now. A link made in Settings acts as its maker, so it
@@ -353,8 +412,11 @@ function usableLink(ctx: PublicContext, slug: string): CalendarLinkWithMaker {
 }
 
 export interface OpenedLink extends LinkSession {
+  /** The calendar, or for a view link the view (by its name now; it has no colour). */
   calendar: { name: string; color: string | null }
   level: LinkLevel
+  /** `view`: a view link, whose reads bring several calendars. */
+  kind: 'calendar' | 'view'
 }
 
 /** The password of the link was right: a session for its page. The caller throttles first. */
@@ -371,8 +433,12 @@ export async function openCalendarLink(
     linkId: link.id,
     opened: {
       ...createLinkSession(ctx.keyring, link.id, now),
-      calendar: { name: link.calendar_name, color: link.calendar_color },
+      calendar:
+        link.view_id !== null
+          ? { name: link.view_name ?? link.label, color: null }
+          : { name: link.calendar_name ?? link.label, color: link.calendar_color },
       level: link.level,
+      kind: link.view_id !== null ? 'view' : 'calendar',
     },
   }
 }
@@ -404,7 +470,7 @@ export class ReadsBusyError extends Error {
 }
 
 export type LinkRead =
-  { level: 'read'; objects: string[] } | { level: 'free_busy'; freeBusy: string }
+  { level: 'read'; objects: string[] } | { level: 'free_busy'; freeBusy: string } | ViewLinkRead
 
 /**
  * What the link shows in the range, read as its principal. `read`: the calendar objects as Radicale
@@ -427,6 +493,18 @@ export async function readCalendarLink(
   if (running >= configuredLimit('linkReadsPerMaker')) throw new ReadsBusyError()
   readsRunning.set(principal, running + 1)
   try {
+    if (link.view_id !== null) {
+      let read: ViewLinkRead | null
+      try {
+        read = await readViewCalendars(ctx, link, principal, range)
+      } catch (error) {
+        if (error instanceof ViewReadFailed) throw upstreamFailed(UPSTREAM)
+        throw error
+      }
+      if (!read) throw new LinkUnavailableError()
+      return read
+    }
+    if (!isSingleCalendarLink(link)) throw new LinkUnavailableError()
     if (link.level === 'free_busy') {
       const busy = await ctx.reader.freeBusy(
         principal,

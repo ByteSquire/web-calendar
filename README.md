@@ -136,7 +136,7 @@ and client renders match.
   sheet; mock data in demo mode), the browser login (Kanidm, PKCE), live calendars from Radicale
   with recurrence and time zones (organization zone, the browser's, or a per-user setting),
   creating, editing and deleting events, a settings page (app tokens, password-protected
-  read-only calendar links at "Busy times only" or "Can view", preferences, iCal subscriptions, `.ics` file import, external CalDAV
+  read-only calendar links to a calendar or a view at "Busy times only" or "Can view", preferences, iCal subscriptions, `.ics` file import, external CalDAV
   accounts), the token verifier and CalDAV
   gateway (`/caldav/`), and the security headers. Phase 3 is built; its unit and e2e tests pass, its migrations ran on a copy of the dev database,
   and the built app ran against the test stack's Kanidm and Radicale (the live e2e, and a booking
@@ -358,6 +358,7 @@ the login throttle and the spans the browser itself asks for stay fixed.
 | `NUXT_LIMITS_LINKS_PER_USER`                             | `50`    | 1–1000   | Calendar links: Links one person may have                                                         |
 | `NUXT_LIMITS_LINKS_PER_CALENDAR`                         | `50`    | 1–1000   | Calendar links: Links one calendar may have, whoever made them                                    |
 | `NUXT_LIMITS_LINK_READS_PER_MAKER`                       | `2`     | 1–32     | Calendar links: Reads of one person's links that may run at once                                  |
+| `NUXT_LIMITS_CALENDARS_PER_LINK`                         | `20`    | 1–200    | Calendar links: Calendars of a view one view link shows; the rest of the view is left out         |
 | `NUXT_LIMITS_LINK_PASSWORD_TRIES_PER_ADDRESS_BURST`      | `10`    | 1–100    | Calendar links: Wrong link passwords from one address at once…                                    |
 | `NUXT_LIMITS_LINK_PASSWORD_TRIES_PER_ADDRESS_PER_MINUTE` | `6`     | 1–60     | …and per minute after that                                                                        |
 | `NUXT_LIMITS_LINK_PASSWORD_TRIES_PER_LINK_BURST`         | `30`    | 1–300    | Calendar links: Wrong passwords for one link from anywhere at once…                               |

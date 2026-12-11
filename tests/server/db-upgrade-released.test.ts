@@ -150,6 +150,7 @@ describe('updating from v0.1.0 (001 to 008)', () => {
       '015_sidebar_hidden.sql',
       '016_resource_approval.sql',
       '017_filter_recurring.sql',
+      '018_view_links.sql',
     ])
     expect(result.backup).toBe(`${path}.pre-009.bak`)
     expectKept(before, db)
@@ -227,6 +228,7 @@ describe('updating from v0.2.0 (001 to 009)', () => {
       '015_sidebar_hidden.sql',
       '016_resource_approval.sql',
       '017_filter_recurring.sql',
+      '018_view_links.sql',
     ])
     expect(result.backup).toBe(`${path}.pre-010.bak`)
     expectKept(before, db)
@@ -250,6 +252,7 @@ describe('updating from v0.2.1 (001 to 012)', () => {
       '015_sidebar_hidden.sql',
       '016_resource_approval.sql',
       '017_filter_recurring.sql',
+      '018_view_links.sql',
     ])
     expect(result.backup).toBe(`${path}.pre-013.bak`)
     expectKept(before, db)
@@ -301,6 +304,7 @@ describe('updating from v0.3.0 (001 to 013)', () => {
         '015_sidebar_hidden.sql',
         '016_resource_approval.sql',
         '017_filter_recurring.sql',
+        '018_view_links.sql',
       ],
       backup: `${path}.pre-014.bak`,
     })
@@ -339,7 +343,12 @@ describe('updating from v0.4.0 (001 to 014)', () => {
 
     // A later release adds its migrations here, like the tests above.
     expect(upgradeDatabase(db, path, current())).toEqual({
-      applied: ['015_sidebar_hidden.sql', '016_resource_approval.sql', '017_filter_recurring.sql'],
+      applied: [
+        '015_sidebar_hidden.sql',
+        '016_resource_approval.sql',
+        '017_filter_recurring.sql',
+        '018_view_links.sql',
+      ],
       backup: `${path}.pre-015.bak`,
     })
     expectKept(before, db)
@@ -375,7 +384,7 @@ describe('updating from v0.6.0 (001 to 015)', () => {
 
     // A later release adds its migrations here, like the tests above.
     expect(upgradeDatabase(db, path, current())).toEqual({
-      applied: ['016_resource_approval.sql', '017_filter_recurring.sql'],
+      applied: ['016_resource_approval.sql', '017_filter_recurring.sql', '018_view_links.sql'],
       backup: `${path}.pre-016.bak`,
     })
     expectKept(before, db)
@@ -403,7 +412,7 @@ describe('updating from v0.7.0 (001 to 016)', () => {
 
     // A later release adds its migrations here, like the tests above.
     expect(upgradeDatabase(db, path, current())).toEqual({
-      applied: ['017_filter_recurring.sql'],
+      applied: ['017_filter_recurring.sql', '018_view_links.sql'],
       backup: `${path}.pre-017.bak`,
     })
     expectKept(before, db)
@@ -427,16 +436,63 @@ describe('updating from v0.7.0 (001 to 016)', () => {
 })
 
 describe('updating from v0.8.0 (001 to 017)', () => {
-  it('finds nothing to do, keeps every row, and the code reads the repeating-events filter', () => {
+  it('rebuilds the links for view links, keeps every row and link, and reads the repeating-events filter', () => {
     leftBy('v0.1.0', 'v0.2.0', 'v0.2.1', 'v0.3.0', 'v0.4.0', 'v0.6.0', 'v0.7.0', 'v0.8.0')
     db = openDatabase(path)
     const before = snapshot(db)
+    const sequence = db
+      .prepare("SELECT seq FROM sqlite_sequence WHERE name = 'calendar_links'")
+      .pluck()
+      .get()
     expect(appliedMigrations(db)).toHaveLength(16)
 
     // A later release adds its migrations here, like the tests above.
-    expect(upgradeDatabase(db, path, current())).toEqual({ applied: [], backup: null })
+    expect(upgradeDatabase(db, path, current())).toEqual({
+      applied: ['018_view_links.sql'],
+      backup: `${path}.pre-018.bak`,
+    })
     expectKept(before, db)
     expectHealthy(db)
+
+    // The links keep their ids, hashes and sealed secrets, and ids are not used again.
+    expect(
+      db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'calendar_links'").pluck().get(),
+    ).toBe(sequence)
+    expect(
+      db.prepare("SELECT 1 FROM sqlite_sequence WHERE name = 'calendar_links_new'").get(),
+    ).toBeUndefined()
+    const names = db
+      .prepare("SELECT name FROM sqlite_master WHERE tbl_name = 'calendar_links' ORDER BY name")
+      .pluck()
+      .all()
+    expect(names).toEqual(
+      expect.arrayContaining([
+        'calendar_links_calendar_id',
+        'calendar_links_touch',
+        'calendar_links_user_id',
+        'calendar_links_view_id',
+      ]),
+    )
+    // A view link fits; a row that is both kinds, or a view link of an owner, does not.
+    const view = db
+      .prepare(
+        "INSERT INTO views (name, owner_id, definition) VALUES ('Mine', 1, '[]') RETURNING id",
+      )
+      .pluck()
+      .get() as number
+    const insert = (columns: string, values: string) =>
+      db
+        .prepare(
+          `INSERT INTO calendar_links (user_id, label, slug_hash, password_hash, ${columns})
+           VALUES (1, 'x', ?, 'scrypt$x', ${values})`,
+        )
+        .run(String(Math.random()).replace('.', '').padEnd(64, 'a').slice(0, 64))
+    expect(() => insert('view_id', String(view))).not.toThrow()
+    expect(() =>
+      insert('view_id, collection_path, calendar_name', `${view}, '/a/b/', 'B'`),
+    ).toThrow(/CHECK/)
+    expect(() => insert('view_id, reads_as', `${view}, 'owner'`)).toThrow(/CHECK/)
+    expect(() => insert('level', "'read'")).toThrow(/CHECK/)
 
     // alice hides her repeating events
     expect(listFilters(db, 1).find((filter) => filter.id === 4)).toEqual({

@@ -10,6 +10,9 @@ import adminLinksGet from '../../server/api/admin/access/calendars/[id]/links.ge
 import adminLinksPost from '../../server/api/admin/access/calendars/[id]/links.post'
 import adminLinkDelete from '../../server/api/admin/access/links/[id].delete'
 import adminLinkReveal from '../../server/api/admin/access/links/[id]/reveal.post'
+import adminViewLinkCalendarDelete from '../../server/api/admin/access/calendars/[id]/links/[linkId].delete'
+import adminViewDelete from '../../server/api/admin/views/[id].delete'
+import viewDelete from '../../server/api/views/[id].delete'
 import linksDelete from '../../server/api/calendar-links/[id].delete'
 import linkReveal from '../../server/api/calendar-links/[id]/reveal.post'
 import linksGet from '../../server/api/calendar-links/index.get'
@@ -27,6 +30,7 @@ import type {
   CalendarFreeBusy,
   CalendarProbe,
   CalendarRead,
+  HomeListing,
   LinkReader,
 } from '../../server/utils/links/reader'
 import { openTestDb, seedUserinfoEndpoint } from './api-fixtures'
@@ -107,6 +111,9 @@ const ROUTES: [method: string, path: string, handler: EventHandler][] = [
   ['POST', '/api/admin/access/links/:id/reveal', adminLinkReveal],
   ['POST', '/api/link/:slug/session', sessionPost],
   ['GET', '/api/link/:slug/events', eventsGet],
+  ['DELETE', '/api/admin/access/calendars/:id/links/:linkId', adminViewLinkCalendarDelete],
+  ['DELETE', '/api/views/:id', viewDelete],
+  ['DELETE', '/api/admin/views/:id', adminViewDelete],
 ]
 
 const EVENT = [
@@ -140,6 +147,10 @@ let read: CalendarRead
 let freeBusy: CalendarFreeBusy
 let reads: { principal: string; path: string }[]
 let freeBusyReads: { principal: string; path: string }[]
+let home: HomeListing
+/** What a read of one path answers, when it is not `read` / `freeBusy` (view links). */
+let readByPath: Record<string, CalendarRead>
+let freeBusyByPath: Record<string, CalendarFreeBusy>
 
 beforeEach(() => {
   db = openTestDb()
@@ -152,16 +163,20 @@ beforeEach(() => {
   freeBusy = { kind: 'ok', text: FREE_BUSY }
   reads = []
   freeBusyReads = []
+  home = { kind: 'ok', calendars: new Map() }
+  readByPath = {}
+  freeBusyByPath = {}
   fake.verifyCalls = 0
   fake.reader = {
+    home: async () => home,
     probe: async () => probe,
     read: async (principal, path) => {
       reads.push({ principal, path })
-      return read
+      return readByPath[path] ?? read
     },
     freeBusy: async (principal, path) => {
       freeBusyReads.push({ principal, path })
-      return freeBusy
+      return freeBusyByPath[path] ?? freeBusy
     },
   }
   // userinfo for the admin check: only "admin" is in the admin group.
@@ -802,3 +817,263 @@ describe('the links of a calendar on the access page', () => {
 
 // The password module is used for real (scrypt); its export is only wrapped to count the checks.
 void password
+
+describe('view links', () => {
+  const A = SUBS.alice
+  const WORK = `/${A}/work/`
+  const TEAM = `/${A}/team/`
+  const GONE = `/${A}/gone/`
+  const ROOM = `/${A}/resource-1/`
+  const ref = (path: string) => `dav:/caldav${path}`
+  let workId: number
+  let teamId: number
+  let viewId: number
+
+  const userId = (who: Who) =>
+    db.prepare('SELECT id FROM users WHERE oidc_sub = ?').pluck().get(SUBS[who]) as number
+
+  function addView(paths: string[], options: { owner?: Who; admin?: boolean } = {}): number {
+    const definition = JSON.stringify(paths.map((path) => ({ ref: ref(path), color: null })))
+    return db
+      .prepare(
+        'INSERT INTO views (name, owner_id, is_admin, definition) VALUES (?, ?, ?, ?) RETURNING id',
+      )
+      .pluck()
+      .get(
+        options.admin ? 'Everyone' : 'Week plan',
+        options.admin ? null : userId(options.owner ?? 'alice'),
+        options.admin ? 1 : 0,
+        definition,
+      ) as number
+  }
+
+  const setView = (id: number, paths: string[]) =>
+    db
+      .prepare('UPDATE views SET definition = ? WHERE id = ?')
+      .run(JSON.stringify(paths.map((path) => ({ ref: ref(path), color: null }))), id)
+
+  beforeEach(() => {
+    const calendar = (name: string, path: string) =>
+      Number(
+        db
+          .prepare(
+            "INSERT INTO calendars (name, kind, owner_id, color, collection_path) VALUES (?, 'personal', ?, '#16a34a', ?)",
+          )
+          .run(name, userId('alice'), path).lastInsertRowid,
+      )
+    workId = calendar('Work', WORK)
+    teamId = calendar('Team', TEAM)
+    home = {
+      kind: 'ok',
+      calendars: new Map([
+        [WORK, { name: 'Work', color: '#1d4ed8' }],
+        [TEAM, { name: 'Team', color: null }],
+        [ROOM, { name: 'Room', color: null }],
+      ]),
+    }
+    const TEAM_EVENT = EVENT.replace('one@example.org', 'two@example.org')
+    readByPath = { [TEAM]: { kind: 'ok', objects: [TEAM_EVENT] } }
+    viewId = addView([WORK, `/${SUBS.bob}/calendar/`, TEAM, ROOM, GONE])
+  })
+
+  async function makeViewLink(body: Record<string, unknown> = {}, who: Who = 'alice') {
+    return call('POST', '/api/calendar-links', who, {
+      viewId,
+      level: 'read',
+      password: PASSWORD,
+      ...body,
+    })
+  }
+
+  async function viewSession(body: Record<string, unknown> = {}) {
+    const res = await makeViewLink(body)
+    expect(res.status).toBe(201)
+    const { link } = (await res.json()) as { link: LinkView & { viewId: number } }
+    const opened = await openLink(link.slug!)
+    expect(opened.status).toBe(200)
+    const session = (await opened.json()) as { token: string; kind: string; calendar: unknown }
+    return { link, slug: link.slug!, session }
+  }
+
+  const readView = (slug: string, token: string) =>
+    call('GET', `/api/link/${slug}/events${RANGE}`, null, undefined, {
+      'x-calendar-link-session': token,
+    })
+
+  it('are made to one of the caller’s views, named after it, read as the maker, and audited', async () => {
+    const { link, session } = await viewSession()
+    expect(link).toMatchObject({ viewId, calendarName: 'Week plan', label: 'Week plan' })
+    expect(link.calendarId).toBeNull()
+    expect(link.readsAs).toBe('maker')
+    expect(session).toMatchObject({ kind: 'view', calendar: { name: 'Week plan', color: null } })
+    const audit = db
+      .prepare("SELECT details FROM audit_log WHERE action = 'calendar_link.created'")
+      .pluck()
+      .get() as string
+    expect(JSON.parse(audit)).toMatchObject({ viewId, level: 'read', readsAs: 'maker' })
+  })
+
+  it('refuses another person’s view, a view with nothing to show, and a calendar and a view at once', async () => {
+    const bobs = addView([`/${SUBS.bob}/calendar/`], { owner: 'bob' })
+    expect((await makeViewLink({ viewId: bobs })).status).toBe(400)
+    const elsewhere = addView([`/${SUBS.bob}/calendar/`, ROOM])
+    const res = await makeViewLink({ viewId: elsewhere })
+    expect(res.status).toBe(400)
+    expect(JSON.stringify(await res.json())).toContain('has no calendar a link can show')
+    expect((await makeViewLink({ calendarHref: HREF })).status).toBe(400)
+    expect((await makeViewLink({ viewId: 'one' })).status).toBe(400)
+    expect(db.prepare('SELECT COUNT(*) FROM calendar_links').pluck().get()).toBe(0)
+  })
+
+  it('show the calendars of the maker’s home in view order, with keys that say nothing of them', async () => {
+    const { slug, session } = await viewSession()
+    reads = []
+    const res = await readView(slug, session.token)
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as {
+      kind: string
+      calendars: { key: string; name: string; color: string | null; objects: string[] }[]
+    }
+    expect(body.kind).toBe('view')
+    expect(body.calendars.map(({ name, color }) => ({ name, color }))).toEqual([
+      { name: 'Work', color: '#1d4ed8' },
+      { name: 'Team', color: null },
+    ])
+    expect(body.calendars[1]!.objects[0]).toContain('two@example.org')
+    // Another home, a resource's calendar and one no longer there are not read at all.
+    expect(reads).toEqual([
+      { principal: A, path: WORK },
+      { principal: A, path: TEAM },
+    ])
+    const text = JSON.stringify(body.calendars.map(({ key }) => key))
+    expect(text).not.toContain(A)
+    expect(text).not.toContain('work')
+    expect(new Set(body.calendars.map(({ key }) => key)).size).toBe(2)
+  })
+
+  it('follow the view as it changes', async () => {
+    const { slug, session } = await viewSession()
+    setView(viewId, [TEAM])
+    const body = (await (await readView(slug, session.token)).json()) as {
+      calendars: { name: string }[]
+    }
+    expect(body.calendars.map(({ name }) => name)).toEqual(['Team'])
+  })
+
+  it('show busy times of a calendar the maker sees as busy times only, and leave out one they lost', async () => {
+    const { slug, session } = await viewSession()
+    readByPath = { [WORK]: { kind: 'forbidden' }, [TEAM]: { kind: 'forbidden' } }
+    freeBusyByPath = { [TEAM]: { kind: 'forbidden' } }
+    const body = (await (await readView(slug, session.token)).json()) as {
+      calendars: { name: string; level: string; freeBusy?: string; objects?: string[] }[]
+    }
+    expect(body.calendars).toEqual([
+      expect.objectContaining({ name: 'Work', level: 'free_busy', freeBusy: FREE_BUSY }),
+    ])
+    expect(body.calendars[0]!.objects).toBeUndefined()
+  })
+
+  it('at "Busy times only", never read the events', async () => {
+    const { slug, session } = await viewSession({ level: 'free_busy' })
+    reads = []
+    const body = (await (await readView(slug, session.token)).json()) as {
+      calendars: { level: string }[]
+    }
+    expect(body.calendars.map(({ level }) => level)).toEqual(['free_busy', 'free_busy'])
+    expect(reads).toEqual([])
+  })
+
+  it('fail the whole read when the calendar server does not answer, or the answers are too big', async () => {
+    const { slug, session } = await viewSession()
+    readByPath = { [TEAM]: { kind: 'error' } }
+    expect((await readView(slug, session.token)).status).toBe(502)
+    home = { kind: 'error' }
+    expect((await readView(slug, session.token)).status).toBe(502)
+    home = {
+      kind: 'ok',
+      calendars: new Map([
+        [WORK, { name: 'Work', color: null }],
+        [TEAM, { name: 'Team', color: null }],
+      ]),
+    }
+    const big = 'x'.repeat(9 * 1024 * 1024)
+    readByPath = { [WORK]: { kind: 'ok', objects: [big] }, [TEAM]: { kind: 'ok', objects: [big] } }
+    expect((await readView(slug, session.token)).status).toBe(502)
+  })
+
+  it('are listed on the access page of the calendars they show, and an admin sees the password', async () => {
+    const { link } = await viewSession()
+    const listOf = async (id: number) =>
+      (
+        (await (await call('GET', `/api/admin/access/calendars/${id}/links`, 'admin')).json()) as {
+          links: { id: number; viewId: number | null }[]
+        }
+      ).links
+    expect(await listOf(workId)).toEqual([expect.objectContaining({ id: link.id, viewId })])
+    setView(viewId, [WORK])
+    expect(await listOf(teamId)).toEqual([])
+    const reveal = await call('POST', `/api/admin/access/links/${link.id}/reveal`, 'admin')
+    expect(await reveal.json()).toEqual({ password: PASSWORD })
+    // The whole link is not removed on the access page: it belongs to its maker.
+    expect((await call('DELETE', `/api/admin/access/links/${link.id}`, 'admin')).status).toBe(404)
+  })
+
+  it('lose a calendar an admin removes on its access page, for good, and the maker sees which', async () => {
+    const { link, slug, session } = await viewSession()
+    const path = (id: number) => `/api/admin/access/calendars/${id}/links/${link.id}`
+    expect((await call('DELETE', path(workId), 'alice')).status).toBe(403)
+    const res = await call('DELETE', path(workId), 'admin')
+    expect(res.status).toBe(200)
+    // Not in the link any more: a second time, or another link, is 404.
+    expect((await call('DELETE', path(workId), 'admin')).status).toBe(404)
+    expect(
+      (await call('DELETE', `/api/admin/access/calendars/${workId}/links/999`, 'admin')).status,
+    ).toBe(404)
+
+    const shown = async () =>
+      (
+        (await (await readView(slug, session.token)).json()) as { calendars: { name: string }[] }
+      ).calendars.map(({ name }) => name)
+    expect(await shown()).toEqual(['Team'])
+    // Taken out of the view and put back, it stays out.
+    setView(viewId, [TEAM])
+    setView(viewId, [WORK, TEAM])
+    expect(await shown()).toEqual(['Team'])
+
+    const mine = (await (await call('GET', '/api/calendar-links', 'alice')).json()) as {
+      links: { id: number; excluded?: string[] }[]
+    }
+    expect(mine.links).toEqual([expect.objectContaining({ id: link.id, excluded: ['Work'] })])
+    const audit = db
+      .prepare("SELECT details FROM audit_log WHERE action = 'calendar_link.calendar_removed'")
+      .pluck()
+      .get() as string
+    expect(JSON.parse(audit)).toMatchObject({ linkId: link.id, calendarId: workId, byAdmin: true })
+  })
+
+  it('go with their view, each in the audit log, also with a shared view', async () => {
+    const { link, slug } = await viewSession()
+    expect((await call('DELETE', `/api/views/${viewId}`, 'alice')).status).toBe(204)
+    expect(db.prepare('SELECT COUNT(*) FROM calendar_links').pluck().get()).toBe(0)
+    expect((await openLink(slug)).status).toBe(404)
+    const deleted = db
+      .prepare("SELECT details FROM audit_log WHERE action = 'calendar_link.deleted'")
+      .pluck()
+      .all() as string[]
+    expect(deleted.map((text) => JSON.parse(text))).toEqual([
+      expect.objectContaining({ linkId: link.id, viewId, withView: true }),
+    ])
+
+    viewId = addView([WORK], { admin: true })
+    expect((await makeViewLink()).status).toBe(201)
+    expect((await call('DELETE', `/api/admin/views/${viewId}`, 'admin')).status).toBe(204)
+    expect(db.prepare('SELECT COUNT(*) FROM calendar_links').pluck().get()).toBe(0)
+  })
+
+  it('count against the links a person may have', async () => {
+    const { link } = await viewSession()
+    expect(link.id).toBeGreaterThan(0)
+    const res = await call('GET', '/api/calendar-links', 'alice')
+    expect(((await res.json()) as { links: unknown[] }).links).toHaveLength(1)
+  })
+})

@@ -13,6 +13,10 @@
   told in the dialog and in a toast. In Settings, a calendar the person sees as busy times only
   offers "Busy times only" alone: "Can view" is disabled with a sentence why (the server refuses
   it too).
+  View links (design §8 "View links"): in Settings the drop-down offers the person's views below the
+  calendars, and a row of a view link names the view and the calendars admins took out of it. On
+  the access page a view link that shows the calendar is listed too; its "Remove" takes only this
+  calendar out of it (asked first, with its own sentence), as the link belongs to its maker.
 -->
 <template>
   <div class="flex flex-col gap-3">
@@ -30,7 +34,7 @@
         :label="t('Create link')"
         icon="i-lucide-plus"
         aria-haspopup="dialog"
-        @click="openForm"
+        @click="openForm()"
       />
     </div>
     <slot />
@@ -96,16 +100,26 @@
         >
           <UFormField
             v-if="calendarItems"
-            :label="t('Calendar')"
+            :label="viewItems?.length ? t('Calendar or view') : t('Calendar')"
             name="link-calendar"
             required
+            :help="
+              isView
+                ? t(
+                    'The link shows the calendars of the view that you can see, as the view is at each visit, at most {max}. A calendar you see as busy times only shows busy times. Subscriptions, other accounts and resources are left out.',
+                    { max: MAX_CALENDARS_PER_LINK },
+                  )
+                : undefined
+            "
             :error="calendarError"
             :ui="FIELD_UI"
           >
             <USelect
               v-model="calendarHref"
               :items="calendarChoices"
-              :placeholder="t('Choose a calendar')"
+              :placeholder="
+                viewItems?.length ? t('Choose a calendar or view') : t('Choose a calendar')
+              "
               class="w-full"
               :ui="SELECT_UI"
             />
@@ -292,11 +306,20 @@
           class="flex w-full flex-wrap justify-between gap-2"
         >
           <UButton
-            :label="t('Remove link')"
+            :label="
+              isViewHere(current) ? t('Remove this calendar from the link') : t('Remove link')
+            "
             icon="i-lucide-trash-2"
             color="neutral"
             variant="outline"
-            :aria-label="t('Remove link {label}', { label: current.label })"
+            :aria-label="
+              isViewHere(current)
+                ? t('Remove {calendar} from link {label}', {
+                    calendar: calendarName ?? '',
+                    label: current.label,
+                  })
+                : t('Remove link {label}', { label: current.label })
+            "
             :class="ERROR_TEXT"
             @click="askRemove(current)"
           />
@@ -307,11 +330,24 @@
 
     <SettingsConfirmModal
       :open="removeTarget !== null"
-      :title="t('Remove the link “{label}”?', { label: shownRemoveLabel })"
-      :description="
-        t('The address stops working at once, also for pages that are open. This cannot be undone.')
+      :title="
+        removeOnlyHere
+          ? t('Remove {calendar} from the link “{label}”?', {
+              calendar: calendarName ?? '',
+              label: shownRemoveLabel,
+            })
+          : t('Remove the link “{label}”?', { label: shownRemoveLabel })
       "
-      :confirm-label="t('Remove link')"
+      :description="
+        removeOnlyHere
+          ? t(
+              'The link shows the other calendars of its view, but never this one again, also while the view holds it. Its maker sees that an admin removed it. This cannot be undone.',
+            )
+          : t(
+              'The address stops working at once, also for pages that are open. This cannot be undone.',
+            )
+      "
+      :confirm-label="removeOnlyHere ? t('Remove calendar') : t('Remove link')"
       :busy="removing"
       :error="removeError"
       :fallback="heading"
@@ -332,6 +368,7 @@ import { createFocusReturn } from '~/utils/settings/focus-return'
 import { formatDateTime } from '~/utils/settings/format'
 import {
   LINK_LEVELS,
+  MAX_CALENDARS_PER_LINK,
   MIN_LINK_PASSWORD_LENGTH,
   calendarLinkAddress,
   describeLinkCreateError,
@@ -339,6 +376,7 @@ import {
   linkEndpoints,
   validateLinkLabel,
   validateLinkPassword,
+  viewLinkCalendarEndpoint,
   type CalendarLinkItem,
   type LinkLevel,
 } from '~/utils/settings/links'
@@ -356,6 +394,10 @@ const props = defineProps<{
   calendarName?: string
   /** The caller's own links: the calendars a link can be made to. */
   calendarItems?: readonly { label: string; value: string; freeBusyOnly?: boolean }[]
+  /** The caller's own links: the views a link can be made to (`view:<id>`). */
+  viewItems?: readonly { label: string; value: string }[]
+  /** A view to open the form with (`view:<id>`), from "Create link" in the view's menu. */
+  initialView?: string
 }>()
 
 // 44 px rows for the radio buttons and the drop-down (design §9).
@@ -394,9 +436,27 @@ const emptyText = computed(() =>
     : t('You have no calendar links yet.'),
 )
 
-const calendarChoices = computed(() =>
-  (props.calendarItems ?? []).map(({ label, value }) => ({ label, value })),
-)
+const calendarChoices = computed(() => {
+  const calendars = (props.calendarItems ?? []).map(({ label, value }) => ({ label, value }))
+  const views = props.viewItems ?? []
+  if (views.length === 0) return calendars
+  return [
+    [{ type: 'label' as const, label: t('Calendars') }, ...calendars],
+    [
+      { type: 'label' as const, label: t('Views') },
+      ...views.map(({ label, value }) => ({ label, value })),
+    ],
+  ]
+})
+
+/** The form is for a view link: a view is chosen in the drop-down. */
+const isView = computed(() => calendarHref.value?.startsWith('view:') === true)
+
+/** A view link: one that names its view. */
+const isViewLink = (link: CalendarLinkItem) => typeof link.viewId === 'number'
+
+/** A view link listed on the access page: removing it here takes only this calendar out. */
+const isViewHere = (link: CalendarLinkItem) => forCalendar && isViewLink(link)
 
 const levelItems = computed(() =>
   LINK_LEVELS.map((item) => ({
@@ -410,13 +470,21 @@ const levelItems = computed(() =>
 function summaryOf(link: CalendarLinkItem): string {
   const parts = [levelLabel(link.level)]
   if (forCalendar) {
+    if (isViewLink(link)) parts.unshift(t('Link of the view {name}', { name: link.calendarName }))
     parts.push(
       link.readsAs === 'maker'
         ? t('created by {name} in Settings', { name: principalLabel('user', link.maker) })
         : t('created by {name}', { name: principalLabel('user', link.maker) }),
     )
   } else {
-    parts.unshift(link.calendarName)
+    parts.unshift(
+      isViewLink(link) ? t('View {name}', { name: link.calendarName }) : link.calendarName,
+    )
+    if (link.excluded?.length) {
+      parts.push(
+        t('without {calendars}, removed by an admin', { calendars: link.excluded.join(', ') }),
+      )
+    }
   }
   return parts.join(' · ')
 }
@@ -499,8 +567,12 @@ const creating = ref(false)
 const calendarError = computed(
   () =>
     (submitted.value && props.calendarItems && !calendarHref.value
-      ? t('Choose a calendar.')
-      : undefined) ?? serverErrors.value.calendarHref,
+      ? props.viewItems?.length
+        ? t('Choose a calendar or view.')
+        : t('Choose a calendar.')
+      : undefined) ??
+    serverErrors.value.calendarHref ??
+    serverErrors.value.viewId,
 )
 const labelError = computed(
   () => (submitted.value ? validateLinkLabel(label.value) : undefined) ?? serverErrors.value.label,
@@ -536,10 +608,28 @@ function resetForm() {
   createAlert.value = null
 }
 
-function openForm() {
+function openForm(choice?: string) {
   resetForm()
+  if (choice) calendarHref.value = choice
   openDialog('create', null)
 }
+
+// "Create link" in a view's menu: the form opens once with the view chosen, and the address loses
+// the choice so that a reload or the way back does not open it again.
+const router = useRouter()
+const route = useRoute()
+const stopInitial = watch(
+  () => props.initialView,
+  (choice) => {
+    if (!choice) return
+    openForm(choice)
+    queueMicrotask(() => stopInitial())
+    const query = { ...route.query }
+    delete query.linkView
+    void router.replace({ query, hash: route.hash })
+  },
+  { immediate: true },
+)
 
 async function create() {
   if (creating.value) return
@@ -552,7 +642,11 @@ async function create() {
     const { link } = await api<{ link: CalendarLinkItem }>(endpoints.create, {
       method: 'POST',
       body: {
-        ...(props.calendarItems ? { calendarHref: calendarHref.value } : {}),
+        ...(props.calendarItems
+          ? isView.value
+            ? { viewId: Number(calendarHref.value!.slice('view:'.length)) }
+            : { calendarHref: calendarHref.value }
+          : {}),
         ...(label.value.trim() ? { label: label.value.trim() } : {}),
         level: level.value as LinkLevel,
         password: typed,
@@ -698,12 +792,15 @@ onBeforeUnmount(() => {
 
 const removeTarget = ref<CalendarLinkItem | null>(null)
 const shownRemoveLabel = ref('')
+/** The link asked about is a view link on the access page: only this calendar leaves it. */
+const removeOnlyHere = ref(false)
 const removing = ref(false)
 const removeError = ref<string | null>(null)
 
 function askRemove(link: CalendarLinkItem) {
   removeError.value = null
   shownRemoveLabel.value = link.label
+  removeOnlyHere.value = isViewHere(link)
   removeTarget.value = link
 }
 
@@ -718,7 +815,12 @@ async function remove() {
   removing.value = true
   removeError.value = null
   try {
-    await api(endpoints.item(target.id), { method: 'DELETE' })
+    await api(
+      removeOnlyHere.value && props.calendarId !== undefined
+        ? viewLinkCalendarEndpoint(props.calendarId, target.id)
+        : endpoints.item(target.id),
+      { method: 'DELETE' },
+    )
   } catch (cause) {
     if (parseApiError(cause).kind !== 'not-found') {
       removeError.value = describeError(cause, N_('remove the link'))
@@ -728,7 +830,14 @@ async function remove() {
     }
   }
   dropLink(target)
-  notify.done(t('Link “{label}” removed.', { label: target.label }))
+  notify.done(
+    removeOnlyHere.value
+      ? t('{calendar} removed from the link “{label}”.', {
+          calendar: props.calendarName ?? '',
+          label: target.label,
+        })
+      : t('Link “{label}” removed.', { label: target.label }),
+  )
   removeTarget.value = null
   removing.value = false
   // The details of a link that is gone have nothing left to show.

@@ -38,6 +38,7 @@ export const LIMITS = /** @type {const} */ ({
   linksPerUser: { env: 'NUXT_LIMITS_LINKS_PER_USER', default: 50, min: 1, max: 1000 },
   linksPerCalendar: { env: 'NUXT_LIMITS_LINKS_PER_CALENDAR', default: 50, min: 1, max: 1000 },
   linkReadsPerMaker: { env: 'NUXT_LIMITS_LINK_READS_PER_MAKER', default: 2, min: 1, max: 32 },
+  calendarsPerLink: { env: 'NUXT_LIMITS_CALENDARS_PER_LINK', default: 20, min: 1, max: 200 },
   // Wrong link passwords: brute-force protection, so the ceilings are low.
   linkPasswordTriesPerAddressBurst: {
     env: 'NUXT_LIMITS_LINK_PASSWORD_TRIES_PER_ADDRESS_BURST',

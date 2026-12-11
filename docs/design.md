@@ -271,7 +271,15 @@ erDiagram
   `last_used_at`; from 012 `level` (`read` | `free_busy`), `reads_as` (`maker` | `owner`),
   `calendar_id` (FK to `calendars`, cascade, null when the calendar is not one of the access page)
   and `secret_sealed` (the address and password, sealed, for showing them again; null for links
-  made before 012). No secret is stored in the clear.
+  made before 012); from 018 `view_id` (FK to `views`, cascade) for a **view link** (§8 "View
+  links"), which has no calendar of its own: `collection_path`, `calendar_name`, `calendar_color`
+  and `calendar_id` are NULL, `reads_as` is `maker`, and a CHECK keeps the two kinds apart (018
+  rebuilt the table with the same rows, ids and sequence to relax the NOT NULLs). No secret is
+  stored in the clear.
+- **calendar_link_exclusions** (migration 018) — `link_id` (FK, cascade), `calendar_id` (FK to
+  `calendars`, cascade), `created_at`; primary key (`link_id`, `calendar_id`). The calendars an
+  admin took out of a view link on the access page, keyed by the calendar of the access page
+  whatever path the view names it by.
 - **external_accounts** — `id` (PK), `user_id` (FK, cascade), `name`, `url`, `origin`,
   `auth_mode` (`none` | `basic`), `username`, `color`; unique on (`user_id`, `url`), at most
   10 per user (FR-8). Views and preferences refer to `ext:<account id>:<url>`, so they survive a
@@ -1475,7 +1483,7 @@ enforcement point. The mechanics below were **tested in spike S5** (Radicale 3.9
     shown), never the password. The password is a `POST …/:id/reveal` of the same tree, one link at
     a time, audited as `calendar_link.revealed` (`byAdmin` on the access page), 409
     `not_available` when it cannot be shown; another person's link answers 404 (admins reach only
-    links with a `calendar_id`). `DELETE` removes a link (audited, `byAdmin` on the access page),
+    links with a `calendar_id`, and view links, which the access page lists; below). `DELETE` removes a link (audited, `byAdmin` on the access page),
     and its address stops at once, open pages too.
   - _Opening one_ (`POST /api/link/:slug/session`, no sign-in, `server/utils/links/public-handler.ts`:
     `no-store`, `noindex`): two token buckets count **wrong** passwords only (10 per client address,
@@ -1524,6 +1532,71 @@ objects }`: descriptions, attendees and private events as a read share sees them
     busy blocks only and works on; given "Busy times only" by an access rule, the calendar shows
     busy blocks in alice's own view with no problem, and her link form offers no more; the
     visitor's page asks only the app, also with the identity provider unreachable).
+- **View links** (built 2026-12-11) — a calendar link to a **view** instead of one calendar, so a
+  person can give people without an account several calendars behind one address and password,
+  and say which by the view. It is a row of `calendar_links` with `view_id` (§5) and otherwise the
+  same: the password, the sealed copy, the session, the limits of opening and reading, "Busy times
+  only" or "Can view", reveal and removal, and the 50 links a person may have. It **follows the
+  view**: the calendars are looked up on every read, so a calendar added to the view is shared at
+  once (accepted: the view is the place that says what the link shares; the view's delete dialog
+  says that links stop working).
+  - _What it shows_ (`server/utils/links/view.ts`): always read **as its maker** (never as an owner,
+    so an admin view gives no one more than they see). Of the view's refs only `dav:` ones that are
+    one calendar in the maker's **own home** (`ownCalendarPath`, as for a link to one calendar),
+    not a resource's calendar (`resource-<id>…`), in view order, at most
+    `NUXT_LIMITS_CALENDARS_PER_LINK` (20). That is what the sidebar can show the maker for the
+    view: the app lists only the own home and matches refs exactly, so an admin view (whose refs
+    are the paths of the admin who made it) shows its calendars to that admin only, and a view
+    link to it works for that admin only; for anyone else making one is refused with "has no
+    calendar a link can show". Subscriptions (`ics:`) and external accounts (`ext:`) are left out.
+    A calendar an admin took out (below) stays out.
+  - _Reading_: one depth-1 PROPFIND of the maker's home (`LinkReader.home`) names the calendars and
+    their colours and drops paths that are not there any more; then, **one after the other** (so
+    the 2 reads at once per maker still count requests), the level's report per calendar. At "Can
+    view" a 403 falls back to the busy times (the maker sees that calendar as busy times only, so
+    the link shows no more), and a 404 or a 403 of the busy times leaves the calendar out. A
+    calendar server that does not answer, or answers that add up to more than 16 MiB, fail the
+    **whole** read with 502, so a calendar never shows as free because it could not be read. The
+    answer is `{ kind: 'view', level, calendars: [{ key, name, color, level, objects | freeBusy }] }`:
+    `key` is an HMAC of the link id and the path with the token hash key (16 characters), so the
+    visitor learns no path, no `sub`, no calendar id, and nothing of what was left out. The session
+    answer has `kind: 'view'` and the view's name.
+  - _Making one_: `POST /api/calendar-links` takes `viewId` instead of `calendarHref` (both is a
+    400). The view must be the caller's own or an admin view, and at least one of its calendars must
+    answer the level's query (or, at "Can view", the busy times) as the caller now. Audited as
+    `calendar_link.created` with `viewId`. In Settings the dialog's drop-down offers the views
+    below the calendars ("Calendar or view"); "Create link" in a view's `⋯` menu in the sidebar
+    (own views, and shared ones for admins, with a server only) opens `/settings?linkView=<id>`,
+    where the dialog opens with the view chosen and the address loses the parameter. Design note:
+    the item is in the existing menu and the dialog is the existing one of Settings, where a
+    person's links and their secrets are listed; no new element.
+  - _Admins_: a view link is listed on the access page of every calendar of the access page it
+    shows now (the database decides: the resolved paths' `calendar_id`s), with the maker, and an
+    admin may show its password there like any link. **Removing it there takes only that calendar
+    out**: `DELETE /api/admin/access/calendars/:id/links/:linkId` adds a row to
+    `calendar_link_exclusions` (audited `calendar_link.calendar_removed`, `byAdmin`), 404 unless the
+    link shows that calendar now. The link keeps showing the rest of the view, never that calendar
+    again, also after it is taken out of the view and put back, until the link is removed; the
+    maker's list names it ("without …, removed by an admin"). `DELETE /api/admin/access/links/:id`
+    answers 404 for a view link: the whole link is its maker's, and the person page of Admin ›
+    People is read only. The maker could make a new link with that calendar, as after an admin
+    removes any link.
+  - _Deleting the view_ deletes its links in the same transaction, each audited as
+    `calendar_link.deleted` with `withView` (`DELETE /api/views/:id` and `/api/admin/views/:id`;
+    the cascade is only the net). "Share with everybody" and "Unshare" make a new view and delete
+    the old one, so the links of the old one end too.
+  - _The page_: for a view link, a row of switches above the calendar names each calendar with its
+    colour (its own, else the palette by position); switching one off hides it on this page only.
+  - Tests: `tests/server/links-routes.test.ts` ("view links": made to own views only, refused with
+    nothing to show, view order and opaque keys, another home and a resource left out, following the
+    view, the busy fallback, 502 on a failure or too much, the access page list, reveal and the
+    removal of one calendar for good, deleting with the view and the shared view),
+    `tests/server/links-units.test.ts` (the home listing), `tests/links-page.test.ts`,
+    `tests/calendar-links-section.test.ts` (the dialog with the view chosen; the access page's
+    removal), `tests/server/db-upgrade-released.test.ts` (018 keeps every link, the sequence, the
+    indexes and the trigger, and the CHECK), `e2e/live/view-link.spec.ts` (alice makes the link from
+    the view's menu; a visitor sees both calendars and hides one; the link follows the view and ends
+    with it).
 - **Defense in depth** — Radicale listens only on the internal network. A bug in the
   gateway's header handling would let a caller pick their own identity, so the header
   rules in §7 are tested explicitly.

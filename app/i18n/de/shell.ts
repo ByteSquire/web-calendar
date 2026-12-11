@@ -115,6 +115,10 @@ export const shell: Readonly<Record<string, string>> = {
   'The shared view disappears for everybody.': 'Die geteilte Ansicht verschwindet für alle.',
   'Only this view is deleted; the calendars stay.':
     'Nur diese Ansicht wird gelöscht; die Kalender bleiben.',
+  'The shared view disappears for everybody, and links to it stop working.':
+    'Die geteilte Ansicht verschwindet für alle, und Links zu ihr funktionieren nicht mehr.',
+  'Only this view is deleted; the calendars stay. Links to it stop working.':
+    'Nur diese Ansicht wird gelöscht; die Kalender bleiben. Links zu ihr funktionieren nicht mehr.',
   '(copy)': '(Kopie)',
   '(copy {number})': '(Kopie {number})',
 

@@ -13,13 +13,29 @@ export type LinkLevel = 'read' | 'free_busy'
 export interface LinkSession {
   token: string
   expiresAt: string
+  /** The calendar, or for a view link the view (no colour). */
   calendar: { name: string; color: string | null }
   level: LinkLevel
+  /** `view`: a view link, whose reads bring several calendars. Absent from servers before 0.9. */
+  kind?: 'calendar' | 'view'
 }
 
-/** What a read of the link brings: the calendar objects, or the busy times only. */
-export type LinkRead =
+/** One calendar of a view link's read: a key that says nothing of it, its name and colour. */
+export type ViewCalendarRead = { key: string; name: string; color: string | null } & (
   { level: 'read'; objects: string[] } | { level: 'free_busy'; freeBusy: string }
+)
+
+/**
+ * What a read of the link brings: the calendar objects, or the busy times only; for a view link,
+ * those of each calendar of the view the link shows now.
+ */
+export type LinkRead =
+  | { level: 'read'; objects: string[] }
+  | { level: 'free_busy'; freeBusy: string }
+  | { kind: 'view'; level: LinkLevel; calendars: ViewCalendarRead[] }
+
+/** The calendar id a calendar of a view link has on the page. */
+export const viewCalendarId = (key: string): string => `${LINK_CALENDAR_ID}:${key}`
 
 /** Why the page cannot show its calendar. */
 export type LinkFailure = 'wrong_password' | 'unavailable' | 'session' | 'too_many' | 'other'
@@ -46,6 +62,7 @@ export function readStoredSession(slug: string, now = Date.now()): LinkSession |
     const value = JSON.parse(text) as LinkSession
     if (typeof value?.token !== 'string' || Date.parse(value.expiresAt) <= now) return null
     if (value.level !== 'read' && value.level !== 'free_busy') return null
+    if (value.kind !== undefined && value.kind !== 'calendar' && value.kind !== 'view') return null
     return value
   } catch {
     return null
@@ -88,9 +105,28 @@ export function linkEvents(
   read: LinkRead,
   context: { displayTimeZone: string; orgTimeZone: string; range: { start: Date; end: Date } },
 ): CalendarEvent[] {
+  if ('kind' in read) {
+    return read.calendars.flatMap((calendar) =>
+      calendarEvents(
+        calendar.level === 'read'
+          ? { level: 'read', objects: calendar.objects }
+          : { level: 'free_busy', freeBusy: calendar.freeBusy },
+        viewCalendarId(calendar.key),
+        context,
+      ),
+    )
+  }
+  return calendarEvents(read, LINK_CALENDAR_ID, context)
+}
+
+function calendarEvents(
+  read: { level: 'read'; objects: string[] } | { level: 'free_busy'; freeBusy: string },
+  calendarId: string,
+  context: { displayTimeZone: string; orgTimeZone: string; range: { start: Date; end: Date } },
+): CalendarEvent[] {
   if (read.level === 'free_busy') {
     return freeBusyEvents(read.freeBusy, {
-      calendarId: LINK_CALENDAR_ID,
+      calendarId,
       displayTimeZone: context.displayTimeZone,
     })
   }
@@ -98,10 +134,10 @@ export function linkEvents(
   const seen = new Set<string>()
   for (const [index, data] of read.objects.entries()) {
     const found = readCalendarObject(data, {
-      calendarId: LINK_CALENDAR_ID,
+      calendarId,
       // The id of an event is made from its object's address; the page has none to write to, so
       // each object gets a name of its own, or the events of different objects would share one id.
-      href: `link-object-${index}`,
+      href: `${calendarId}-object-${index}`,
       displayTimeZone: context.displayTimeZone,
       orgTimeZone: context.orgTimeZone,
       range: context.range,

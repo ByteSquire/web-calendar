@@ -35,6 +35,7 @@
                 :view="view"
                 :selected="view.id === selectedViewId"
                 :can-manage="isAdmin"
+                :can-link="Boolean(live)"
                 @select="toggleView(view.id)"
                 @edit="startEditView(view)"
                 @update="updateFromSelection(view)"
@@ -42,6 +43,7 @@
                 @copy="copyView(view)"
                 @share="shareView(view)"
                 @unshare="unshareSharedView(view)"
+                @link="openViewLink(view)"
                 @hide="hideFromSidebar('view', view.id)"
               />
             </li>
@@ -233,8 +235,12 @@
       :event-title="deleting?.name ?? ''"
       :detail="
         deleting?.isAdmin
-          ? t('The shared view disappears for everybody.')
-          : t('Only this view is deleted; the calendars stay.')
+          ? live
+            ? t('The shared view disappears for everybody, and links to it stop working.')
+            : t('The shared view disappears for everybody.')
+          : live
+            ? t('Only this view is deleted; the calendars stay. Links to it stop working.')
+            : t('Only this view is deleted; the calendars stay.')
       "
       :pending="pending"
       :error="dialogError"
@@ -675,6 +681,14 @@ async function saveView(draft: { name: string; calendarIds: string[] }) {
   } finally {
     pending.value = false
   }
+}
+
+/**
+ * "Create link" on a view: the link dialog of Settings, with the view chosen. A link of a view is
+ * made where the person's links (and their secrets) are listed; the sidebar has no room for them.
+ */
+function openViewLink(view: CalendarView) {
+  void navigateTo({ path: '/settings', query: { linkView: view.id }, hash: '#settings-links' })
 }
 
 /** "Duplicate" on an own view and "Copy to my views" on a shared one: a copy of the user's own. */

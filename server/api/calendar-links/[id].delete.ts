@@ -14,8 +14,9 @@ export default defineMemberHandler((event, { db, user, audit, atomic }) => {
     deleteCalendarLink(db, id)
     audit('calendar_link.deleted', `calendar_link:${id}`, {
       linkId: id,
-      calendar: link.collection_path,
-      calendarId: link.calendar_id,
+      ...(link.view_id !== null
+        ? { viewId: link.view_id }
+        : { calendar: link.collection_path, calendarId: link.calendar_id }),
       level: link.level,
       label: link.label,
     })

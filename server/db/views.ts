@@ -79,6 +79,16 @@ export function listViews(db: Database, userId: number): ViewEntry[] {
     .map(toView)
 }
 
+/** A view the user sees: one of their own or an admin view. Null for any other id. */
+export function findViewVisibleTo(db: Database, userId: number, id: number): ViewEntry | null {
+  const row = db
+    .prepare<[number, number], ViewRow>(
+      'SELECT * FROM views WHERE id = ? AND (is_admin = 1 OR owner_id = ?)',
+    )
+    .get(id, userId)
+  return row ? toView(row) : null
+}
+
 /** Throws a 409 `limit_reached` when the user has as many views as NUXT_LIMITS_VIEWS_PER_USER allows already. */
 export function createView(db: Database, userId: number, input: ViewInput): ViewEntry {
   const create = db.transaction(() => {

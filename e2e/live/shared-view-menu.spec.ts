@@ -60,6 +60,7 @@ test('alice makes a view and shares it with everybody from its menu', async () =
     'Update from selection',
     'Duplicate',
     'Share with everybody',
+    'Create link',
     'Hide',
     'Delete',
   ])
@@ -106,6 +107,7 @@ test('bob copies it to his own views, and the copy is still there after a reload
     'Edit',
     'Update from selection',
     'Duplicate',
+    'Create link',
     'Hide',
     'Delete',
   ])

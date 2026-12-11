@@ -9,6 +9,9 @@
   page, next to the app tokens, because it is the same kind of thing (a credential that outlives the
   session) and the sidebar has no room for a list with secrets. Admins also see the links of a
   calendar on the access page. Not in demo mode.
+  A link can also show a view (a view link): the calendars of the view the person can read, as the
+  view is at each visit. The dialog offers the views below the calendars; "Create link" in a view's
+  menu in the sidebar comes here with `?linkView=<id>` and opens the dialog with that view chosen.
 -->
 <template>
   <section aria-labelledby="settings-links" class="flex flex-col gap-4">
@@ -17,12 +20,14 @@
       title-tag="h2"
       heading-id="settings-links"
       :calendar-items="calendarItems"
+      :view-items="viewItems"
+      :initial-view="initialView"
     >
       <div class="flex flex-col gap-2">
         <p>
           {{
             t(
-              'Give people without an account a view of one of your calendars, behind a password. A link shows what a share at its access level shows: the busy times only, or all events with their details.',
+              'Give people without an account a view of one of your calendars, or of the calendars of one of your views, behind a password. A link shows what a share at its access level shows: the busy times only, or all events with their details.',
             )
           }}
         </p>
@@ -44,7 +49,8 @@ import { t, tc } from '~/utils/i18n'
 
 const serverConfig = useServerConfigState()
 const windowDays = computed(() => serverConfig.value?.signinWindowDays ?? 30)
-const { calendars } = useCalendarState()
+const { calendars, views } = useCalendarState()
+const route = useRoute()
 
 // The calendars of the built-in service the person sees (their own, shared and group ones).
 const calendarItems = computed(() =>
@@ -58,4 +64,20 @@ const calendarItems = computed(() =>
       ...(calendar.freeBusyOnly ? { freeBusyOnly: true } : {}),
     })),
 )
+
+// The views a link can show: the person's own, and the shared ones (which show the calendars of the
+// person's own home they name, like the view does in the sidebar).
+const viewItems = computed(() =>
+  views.value
+    .filter((view) => /^[1-9][0-9]*$/.test(view.id))
+    .map((view) => ({ label: view.name, value: `view:${view.id}` })),
+)
+
+/** The view chosen by "Create link" in its menu in the sidebar, once the views are there. */
+const initialView = computed(() => {
+  const id = route.query.linkView
+  return typeof id === 'string' && viewItems.value.some((item) => item.value === `view:${id}`)
+    ? `view:${id}`
+    : undefined
+})
 </script>

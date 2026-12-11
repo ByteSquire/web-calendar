@@ -161,6 +161,10 @@ const KNOWN_FIELD_MESSAGES: Record<string, string> = {
   'is more than you can see of this calendar; you see its busy times only': N_(
     'You see this calendar as busy times only, so a link to it can show busy times only.',
   ),
+  'has no calendar a link can show: only calendars of this app in your own home count': N_(
+    'This view has no calendar a link can show. A link shows only calendars of this app that you see in your sidebar.',
+  ),
+  'must be one of your views': N_('This view no longer exists.'),
 }
 
 /**

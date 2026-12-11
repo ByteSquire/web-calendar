@@ -644,3 +644,99 @@ describe('busy times', () => {
     expect(fine!.freeBusy).toBe(FREE_BUSY)
   })
 })
+
+describe('reading ahead', () => {
+  const DAY = 86_400_000
+  const WIDE: DavRange = {
+    start: new Date(RANGE.start.getTime() - 30 * DAY),
+    end: new Date(RANGE.end.getTime() + 30 * DAY),
+  }
+  const inside: DavRange = {
+    start: new Date(RANGE.start.getTime() + 7 * DAY),
+    end: new Date(RANGE.end.getTime() + 7 * DAY),
+  }
+
+  it('asks the server for the window, and answers a read inside it from the cache', async () => {
+    const s = setup({ padDays: 0 })
+    const answer = autoAnswer(s)
+    const wide = s.reader.read([cal('a')], RANGE, { window: WIDE })
+    await answer()
+    await wide
+    expect(s.calls.map((call) => call.range)).toEqual([WIDE])
+
+    expect((await s.reader.read([cal('a')], inside))[0]!.objects).toEqual([object('a')])
+    expect(s.calls).toHaveLength(1)
+    // A read reaching past the window asks again, and so does one in another mode.
+    const past = s.reader.read([cal('a')], {
+      start: RANGE.start,
+      end: new Date(WIDE.end.getTime() + DAY),
+    })
+    const expanded = s.reader.read([cal('a', true)], inside)
+    await answer()
+    await Promise.all([past, expanded])
+    expect(s.calls).toHaveLength(3)
+  })
+
+  it('pads the window like the range, and ignores a window that does not hold the range', async () => {
+    const s = setup({ padDays: 1 })
+    const answer = autoAnswer(s)
+    const read = s.reader.read([cal('a')], RANGE, { window: inside })
+    await answer()
+    await read
+    expect(s.calls[0]!.range).toEqual({
+      start: new Date(RANGE.start.getTime() - DAY),
+      end: new Date(RANGE.end.getTime() + DAY),
+    })
+  })
+
+  it('joins a running request whose range holds the read, instead of asking again', async () => {
+    const s = setup({ padDays: 0 })
+    const ahead = s.reader.read([cal('a')], WIDE, { window: WIDE, background: true })
+    await tick()
+    const step = s.reader.read([cal('a')], inside)
+    await tick()
+    expect(s.calls).toHaveLength(1)
+    s.calls[0]!.resolve([object('a')])
+    expect((await step)[0]!.objects).toEqual([object('a')])
+    await ahead
+  })
+
+  it('never uses a wider answer that has expired, nor one when forced', async () => {
+    const s = setup({ padDays: 0, ttlMs: 30_000 })
+    const answer = autoAnswer(s)
+    const wide = s.reader.read([cal('a')], WIDE, { window: WIDE })
+    await answer()
+    await wide
+    const forced = s.reader.read([cal('a')], inside, { force: true })
+    await answer()
+    await forced
+    expect(s.calls).toHaveLength(2)
+    s.advance(30_000)
+    const later = s.reader.read([cal('a')], inside)
+    await answer()
+    await later
+    expect(s.calls).toHaveLength(3)
+  })
+
+  it('lets a read the person asked for start before reads ahead that wait', async () => {
+    const s = setup({ padDays: 0, concurrency: 1 })
+    const first = s.reader.read([cal('a')], RANGE)
+    const ahead = s.reader.read([cal('b'), cal('c')], WIDE, { window: WIDE, background: true })
+    const asked = s.reader.read([cal('d')], RANGE)
+    await tick()
+    expect(s.calls.map((call) => call.url)).toEqual(['/caldav/u/a/'])
+    s.calls[0]!.resolve([])
+    await tick()
+    await tick()
+    expect(s.calls.map((call) => call.url)).toEqual(['/caldav/u/a/', '/caldav/u/d/'])
+    const answer = autoAnswer(s)
+    for (let i = 0; i < 4; i++) await answer()
+    await Promise.all([first, ahead, asked])
+    expect(
+      s.calls
+        .map((call) => call.url)
+        .slice(2)
+        .sort(),
+    ).toEqual(['/caldav/u/b/', '/caldav/u/c/'])
+  })
+})

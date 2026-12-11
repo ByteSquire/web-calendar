@@ -99,23 +99,33 @@ export function createFlights<T>(): Flights<T> {
 }
 
 export interface Limiter {
-  /** Runs `task` when fewer than `limit` tasks are running. Rejects `aborted` if `signal` fires first. */
-  run<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T>
+  /**
+   * Runs `task` when fewer than `limit` tasks are running. Rejects `aborted` if `signal` fires
+   * first. A `background` task waits behind every queued task that is not: a read ahead never
+   * holds back what the person asked for.
+   */
+  run<T>(
+    task: () => Promise<T>,
+    signal?: AbortSignal,
+    options?: { background?: boolean },
+  ): Promise<T>
 }
 
 export function createLimiter(limit: number): Limiter {
   if (!Number.isInteger(limit) || limit < 1) throw new RangeError('concurrency must be at least 1')
   let running = 0
   const queue: { wake: () => void }[] = []
+  const later: { wake: () => void }[] = []
 
   function release() {
     running--
-    queue.shift()?.wake()
+    ;(queue.shift() ?? later.shift())?.wake()
   }
 
   return {
-    async run(task, signal) {
+    async run(task, signal, options = {}) {
       if (signal?.aborted) throw abortedError()
+      const waiting = options.background ? later : queue
       if (running >= limit) {
         await new Promise<void>((resolve, reject) => {
           const entry = {
@@ -126,12 +136,12 @@ export function createLimiter(limit: number): Limiter {
             },
           }
           function onAbort() {
-            const at = queue.indexOf(entry)
-            if (at !== -1) queue.splice(at, 1)
+            const at = waiting.indexOf(entry)
+            if (at !== -1) waiting.splice(at, 1)
             reject(abortedError())
           }
           signal?.addEventListener('abort', onAbort, { once: true })
-          queue.push(entry)
+          waiting.push(entry)
         })
       } else {
         running++

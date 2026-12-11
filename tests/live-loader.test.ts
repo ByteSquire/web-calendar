@@ -13,7 +13,7 @@ import type {
   ApiMe,
   ApiView,
 } from '../app/utils/live/api-types'
-import { loadRange } from '../app/utils/live/range'
+import { loadRange, readAheadRange } from '../app/utils/live/range'
 import { createLiveLoader, DEFAULT_CALENDAR_NAME, type LiveDeps } from '../app/utils/live/loader'
 import { emptySeed } from '../app/utils/live/seed'
 import { createLiveStatusState } from '../app/utils/live/status'
@@ -118,6 +118,8 @@ interface Setup {
   failing?: Record<string, unknown>
   /** The resources the viewer may read, and the availability every request for them answers. */
   resources?: { list: ApiResource[]; availability: Omit<AvailabilityResponse, 'from' | 'to'> }
+  /** Read the steps either side in the background (the app turns it on). */
+  readAhead?: boolean
 }
 
 function harness(setup: Setup = {}) {
@@ -248,6 +250,7 @@ function harness(setup: Setup = {}) {
     timers,
     now: () => 1_700_000_000_000,
     ...(setup.resources ? { resources: {} } : {}),
+    ...(setup.readAhead ? { readAhead: true } : {}),
   }
   const loader = createLiveLoader(deps)
   return {
@@ -1121,5 +1124,32 @@ describe('titles and descriptions of booked events in calendars that are not sho
     h.data.objects.set(B, new DavError('forbidden', 'no'))
     await start(h)
     expect(booked(h)).toEqual(['Booked'])
+  })
+})
+
+describe('reading ahead', () => {
+  it('reads the steps either side of the view in the background once it is shown', async () => {
+    const h = harness({ readAhead: true })
+    h.data.objects.set(A, [object(`${A}one.ics`, 'one', 'Alpha meeting')])
+    await h.loader.start()
+    await vi.waitFor(() => expect(h.read).toHaveBeenCalledTimes(2))
+    const [shown, ahead] = h.read.mock.calls
+    expect(shown![2]).toEqual({ force: false })
+    const wide = readAheadRange(h.store.visibleRange.value, ZONE)
+    expect(ahead![1]).toEqual(wide)
+    expect(ahead![2]).toEqual({ window: wide, background: true })
+    expect(ahead![0].map((calendar) => calendar.url)).toEqual(shown![0].map((c) => c.url))
+    // It holds the range that was shown, and the events shown are those of the first read.
+    const range = loadRange(h.store.visibleRange.value, ZONE)
+    expect(wide.start.getTime()).toBeLessThan(range.start.getTime())
+    expect(wide.end.getTime()).toBeGreaterThan(range.end.getTime())
+    expect(h.titles()).toContain('Alpha meeting')
+  })
+
+  it('does nothing of the kind unless asked for', async () => {
+    const h = harness()
+    await h.loader.start()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(h.read).toHaveBeenCalledTimes(1)
   })
 })

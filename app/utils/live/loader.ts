@@ -78,7 +78,7 @@ import {
 import { dedupeEvents, readCalendarEvents, type CalendarOutcome, type ReadContext } from './events'
 import { createExternalTrack } from './external'
 import type { Timers } from './hooks'
-import { loadRange, rangeKey } from './range'
+import { loadRange, rangeKey, readAheadRange } from './range'
 import type { LiveStatusState } from './status'
 import { toFilters, toViews } from './views'
 import { DEFAULT_CALENDAR_SEGMENT } from '../../../shared/utils/default-calendar'
@@ -158,6 +158,11 @@ export interface LiveDeps {
   /** Called with the keys of problems that were not there before. */
   notifyProblems?: (keys: string[]) => void
   debounceMs?: number
+  /**
+   * Read the steps either side of the view in the background once it is shown (`readAheadRange`),
+   * so that the reader's cache answers the next step. Off unless asked for.
+   */
+  readAhead?: boolean
   timers?: Timers
   now?: () => number
 }
@@ -748,6 +753,28 @@ export function createLiveLoader(deps: LiveDeps): LiveLoader {
     }
   }
 
+  /**
+   * Reads the built-in calendars for `range` in the background, to be kept by the reader's cache:
+   * the next step of the view is answered from it without a request. Nothing is shown from it and
+   * nothing fails: a step it did not reach loads as before. Not for external accounts, whose
+   * servers are not ours to load.
+   */
+  async function readAhead(calendars: readonly Calendar[], range: ReadContext['range']) {
+    try {
+      await deps.reader.read(
+        calendars.map((calendar) => ({
+          url: calendar.href ?? '',
+          expand: false,
+          ...(calendar.freeBusyOnly ? { freeBusy: true } : {}),
+        })),
+        range,
+        { window: range, background: true },
+      )
+    } catch {
+      // A read ahead that fails costs nothing but the next step's speed.
+    }
+  }
+
   function readIcal(calendars: readonly Calendar[]): Promise<CalendarOutcome[]> {
     return Promise.all(
       calendars.map(async (calendar): Promise<CalendarOutcome> => {
@@ -925,6 +952,7 @@ export function createLiveLoader(deps: LiveDeps): LiveLoader {
       ? picked.filter((calendar) => !isExternalRef(calendar.id))
       : picked
     const availabilityLoaded = options.only ? Promise.resolve() : loadAvailability()
+    const ahead = readAheadRange(store.visibleRange.value, deps.displayTimeZone())
     if (targets.length === 0) {
       await availabilityLoaded
       return
@@ -958,7 +986,12 @@ export function createLiveLoader(deps: LiveDeps): LiveLoader {
       // the calendars of the built-in service.
       const applied = await Promise.all([
         caldav.length > 0
-          ? readCaldav(caldav, context.range, force).then((o) => applyOutcomes(o, context, tokens))
+          ? readCaldav(caldav, context.range, force).then((o) => {
+              const fresh = applyOutcomes(o, context, tokens)
+              // Shown: now the steps either side, in the background, behind anything asked for.
+              if (fresh && deps.readAhead && !disposed) void readAhead(caldav, ahead)
+              return fresh
+            })
           : false,
         ical.length > 0 ? readIcal(ical).then((o) => applyOutcomes(o, context, tokens)) : false,
         ...[...external].map(([accountId, calendars]) =>

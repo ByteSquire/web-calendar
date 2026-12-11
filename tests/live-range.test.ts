@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { Temporal } from 'temporal-polyfill'
-import { LOAD_PADDING_DAYS, loadRange, rangeKey } from '../app/utils/live/range'
+import {
+  LOAD_PADDING_DAYS,
+  READ_AHEAD_MAX_DAYS,
+  loadRange,
+  rangeKey,
+  readAheadRange,
+} from '../app/utils/live/range'
 import { visibleRangeFor } from '../app/utils/calendar-state'
 
 const date = (value: string) => Temporal.PlainDate.from(value)
@@ -94,5 +100,28 @@ describe('rangeKey', () => {
     expect(rangeKey(range('2026-10-26', '2026-11-02'), 'Europe/Berlin')).toBe(a)
     expect(rangeKey(range('2026-11-02', '2026-11-09'), 'Europe/Berlin')).not.toBe(a)
     expect(rangeKey(range('2026-10-26', '2026-11-02'), 'Australia/Sydney')).not.toBe(a)
+  })
+})
+
+describe('readAheadRange', () => {
+  it('adds one view’s length on each side to the loaded range', () => {
+    // A week: two weeks on each side of it (the padding and one step).
+    expect(iso(readAheadRange(range('2026-07-06', '2026-07-13'), 'UTC'))).toEqual([
+      '2026-06-22T00:00:00.000Z',
+      '2026-07-27T00:00:00.000Z',
+    ])
+    // A day: the padding and one day.
+    expect(iso(readAheadRange(range('2026-07-06', '2026-07-07'), 'UTC'))).toEqual([
+      '2026-06-28T00:00:00.000Z',
+      '2026-07-15T00:00:00.000Z',
+    ])
+  })
+
+  it('adds at most a month grid, so a year view is not read three times over', () => {
+    expect(READ_AHEAD_MAX_DAYS).toBe(42)
+    const [start, end] = iso(readAheadRange(range('2026-01-01', '2027-01-01'), 'UTC'))
+    expect(start).toBe('2025-11-13T00:00:00.000Z')
+    expect(end).toBe('2027-02-19T00:00:00.000Z')
+    expect(LOAD_PADDING_DAYS + READ_AHEAD_MAX_DAYS).toBe(49)
   })
 })

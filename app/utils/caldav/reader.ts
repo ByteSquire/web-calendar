@@ -1,7 +1,9 @@
-// Reading several calendars for a visible range (design §7: one request per visible calendar, in
-// parallel with a limit, kept 30 s in memory). The reader never fails as a whole (NFR-4): each
+// Reading several calendars for a visible range (design §7: one request per visible calendar, at
+// most `concurrency` at once, kept 30 s in memory). The reader never fails as a whole (NFR-4): each
 // calendar comes back with its objects (or, for a free/busy share, its busy times) or with its own
 // error, and an abort ends the waiting without touching what other callers share or what is cached.
+// A read is answered by any cached answer, or any request still running, whose range covers it: a
+// wider read ahead (`window`, `background`) makes the next step of the view need no request.
 import { DavError, isAbortError } from './errors'
 import { createFlights, createLimiter } from './flights'
 import type { CalDavClient } from './client'
@@ -40,12 +42,25 @@ export interface CalendarReaderOptions {
   now?: () => number
 }
 
+export interface ReadOptions {
+  signal?: AbortSignal
+  /** Ask the server again even when a cached answer covers the range. */
+  force?: boolean
+  /**
+   * The range to ask the server for when nothing covers `range` (it must hold `range`): a wider
+   * read is kept and answers later reads inside it. The objects returned are those of the window.
+   */
+  window?: DavRange
+  /** A read ahead: its requests wait behind every queued request that is not one. */
+  background?: boolean
+}
+
 export interface CalendarReader {
   /** One result per calendar, in the order given. Never rejects because a calendar failed or the signal fired. */
   read(
     calendars: readonly ReadCalendar[],
     range: DavRange,
-    options?: { signal?: AbortSignal; force?: boolean },
+    options?: ReadOptions,
   ): Promise<ReadResult[]>
   /** Forget everything cached or running for a calendar (after the user's own write to it). */
   invalidate(calendarUrl: string): void
@@ -57,6 +72,10 @@ export interface CalendarReader {
 type Answer = { objects: DavObject[] } | { freeBusy: string }
 
 interface CacheEntry {
+  /** What was asked for, padded: `mode` and the range, as milliseconds. */
+  mode: string
+  start: number
+  end: number
   expires: number
   /** Order in which the requests started, so a slow old answer never replaces a newer one. */
   sequence: number
@@ -94,8 +113,10 @@ export function createCalendarReader(
   const limiter = createLimiter(options.concurrency ?? 6)
   const flights = createFlights<Answer>()
 
-  /** calendar -> (range and expand) -> answer */
+  /** calendar -> (mode and range) -> answer */
   const cache = new Map<string, Map<string, CacheEntry>>()
+  /** calendar -> the requests running for it, by flight key: a covering one is joined. */
+  const running = new Map<string, Map<string, { mode: string; start: number; end: number }>>()
   /** Bumped by `invalidate`/`clear`: an answer for an older state is returned but not kept. */
   const generations = new Map<string, number>()
   let epoch = 0
@@ -120,41 +141,95 @@ export function createCalendarReader(
     cache.set(calendar, entries)
   }
 
+  /** The newest live cached answer for `calendar` in `mode` whose range holds `start`..`end`. */
+  function covering(key: string, mode: string, start: number, end: number): CacheEntry | null {
+    const time = now()
+    let best: CacheEntry | null = null
+    for (const entry of cache.get(key)?.values() ?? []) {
+      if (entry.mode !== mode || entry.expires <= time) continue
+      if (entry.start > start || entry.end < end) continue
+      if (!best || entry.sequence > best.sequence) best = entry
+    }
+    return best
+  }
+
+  /** The flight key of a running request for `calendar` in `mode` whose range holds the range. */
+  function runningCover(key: string, mode: string, start: number, end: number): string | null {
+    for (const [flight, item] of running.get(key) ?? []) {
+      if (item.mode === mode && item.start <= start && item.end >= end) return flight
+    }
+    return null
+  }
+
   async function readOne(
     calendar: ReadCalendar,
     padded: DavRange,
-    { signal, force = false }: { signal?: AbortSignal; force?: boolean },
+    window: DavRange,
+    { signal, force = false, background = false }: ReadOptions,
   ): Promise<ReadResult> {
     const calendarUrl = calendar.url
     const key = calendarKey(calendarUrl)
     const mode = calendar.freeBusy ? 'free-busy' : calendar.expand ? 'expanded' : 'raw'
-    const rangeKey = `${mode} ${padded.start.toISOString()} ${padded.end.toISOString()}`
+    const start = padded.start.getTime()
+    const end = padded.end.getTime()
     try {
       if (signal?.aborted) throw new DavError('aborted', 'the request was aborted')
       if (!force) {
-        const hit = cache.get(key)?.get(rangeKey)
-        if (hit && hit.expires > now()) return resultOf(calendarUrl, hit.answer)
+        const hit = covering(key, mode, start, end)
+        if (hit) return resultOf(calendarUrl, hit.answer)
       }
 
+      // A request already running for a wider range answers this one too (not when forced).
+      const joined = force ? null : runningCover(key, mode, start, end)
+      const fetchStart = joined ? start : window.start.getTime()
+      const fetchEnd = joined ? end : window.end.getTime()
+      const rangeKey = `${mode} ${new Date(fetchStart).toISOString()} ${new Date(fetchEnd).toISOString()}`
+      const flightKey = joined ?? `${key}\n${rangeKey}`
       const generation = generationOf(key)
       const started = ++sequence
       const answer = await flights.join(
-        `${key}\n${rangeKey}`,
-        (shared) =>
-          limiter.run(async (): Promise<Answer> => {
-            const result: Answer = calendar.freeBusy
-              ? { freeBusy: await client.fetchFreeBusy(calendarUrl, padded, { signal: shared }) }
-              : {
-                  objects: await client.fetchObjects(calendarUrl, padded, {
-                    expand: calendar.expand,
-                    signal: shared,
-                  }),
+        flightKey,
+        (shared) => {
+          const list = running.get(key) ?? new Map()
+          list.set(flightKey, { mode, start: fetchStart, end: fetchEnd })
+          running.set(key, list)
+          const fetched = { start: new Date(fetchStart), end: new Date(fetchEnd) }
+          return limiter
+            .run(
+              async (): Promise<Answer> => {
+                const result: Answer = calendar.freeBusy
+                  ? {
+                      freeBusy: await client.fetchFreeBusy(calendarUrl, fetched, {
+                        signal: shared,
+                      }),
+                    }
+                  : {
+                      objects: await client.fetchObjects(calendarUrl, fetched, {
+                        expand: calendar.expand,
+                        signal: shared,
+                      }),
+                    }
+                if (generationOf(key) === generation) {
+                  store(key, rangeKey, {
+                    mode,
+                    start: fetchStart,
+                    end: fetchEnd,
+                    expires: now() + ttlMs,
+                    sequence: started,
+                    answer: result,
+                  })
                 }
-            if (generationOf(key) === generation) {
-              store(key, rangeKey, { expires: now() + ttlMs, sequence: started, answer: result })
-            }
-            return result
-          }, shared),
+                return result
+              },
+              shared,
+              { background },
+            )
+            .finally(() => {
+              const left = running.get(key)
+              left?.delete(flightKey)
+              if (left?.size === 0) running.delete(key)
+            })
+        },
         { ...(signal ? { signal } : {}), fresh: force },
       )
       return resultOf(calendarUrl, answer)
@@ -171,19 +246,31 @@ export function createCalendarReader(
         throw new RangeError('the range needs valid dates and start before end')
       }
       const padded = { start: new Date(start - padMs), end: new Date(end + padMs) }
-      return Promise.all(calendars.map((calendar) => readOne(calendar, padded, readOptions)))
+      const wide = readOptions.window
+      const window =
+        wide && wide.start.getTime() <= start && wide.end.getTime() >= end
+          ? {
+              start: new Date(wide.start.getTime() - padMs),
+              end: new Date(wide.end.getTime() + padMs),
+            }
+          : padded
+      return Promise.all(
+        calendars.map((calendar) => readOne(calendar, padded, window, readOptions)),
+      )
     },
 
     invalidate(calendarUrl) {
       const key = calendarKey(calendarUrl)
       generations.set(key, (generations.get(key) ?? 0) + 1)
       cache.delete(key)
+      running.delete(key)
       flights.drop(`${key}\n`)
     },
 
     clear() {
       epoch++
       cache.clear()
+      running.clear()
       flights.drop('')
     },
   }

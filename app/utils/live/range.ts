@@ -5,6 +5,8 @@ import type { Temporal } from 'temporal-polyfill'
 import type { DateRange } from '../calendar-state'
 
 export const LOAD_PADDING_DAYS = 7
+/** The most a read ahead adds on each side: the length of a month view's grid. */
+export const READ_AHEAD_MAX_DAYS = 42
 
 /**
  * `[start, end)` as instants. `visible` is a range of dates in `timeZone` (the viewer's display
@@ -28,4 +30,19 @@ export function loadRange(
 /** A string that changes exactly when the loaded range does (a `watch` source). */
 export function rangeKey(visible: DateRange, timeZone: string): string {
   return `${visible.start.toString()}/${visible.end.toString()}@${timeZone}`
+}
+
+/**
+ * The range read ahead, in the background, once the visible one is shown: one view's length more on
+ * each side (at most READ_AHEAD_MAX_DAYS), so that a step to the previous or next period is answered
+ * from the cache. Radicale's time for a report hardly depends on the range (it reads the whole
+ * collection), so one wider request costs about what one more step would.
+ */
+export function readAheadRange(visible: DateRange, timeZone: string): { start: Date; end: Date } {
+  const days = visible.start.until(visible.end, { largestUnit: 'days' }).days
+  return loadRange(
+    visible,
+    timeZone,
+    LOAD_PADDING_DAYS + Math.min(Math.max(days, 1), READ_AHEAD_MAX_DAYS),
+  )
 }

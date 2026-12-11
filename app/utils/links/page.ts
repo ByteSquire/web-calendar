@@ -16,7 +16,7 @@ export interface LinkSession {
   /** The calendar, or for a view link the view (no colour). */
   calendar: { name: string; color: string | null }
   level: LinkLevel
-  /** `view`: a view link, whose reads bring several calendars. Absent from servers before 0.9. */
+  /** `view`: a view link, whose reads bring several calendars. Absent from servers up to 0.8.3. */
   kind?: 'calendar' | 'view'
 }
 

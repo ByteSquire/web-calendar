@@ -861,9 +861,29 @@ and an **iCal reader**. Events are read **live** and no long-lived copy is kept.
   principal path is whatever Radicale returns; read it from
   `current-user-principal`). Cached for a few minutes.
 - **Event reads** — a `calendar-query` `REPORT` with a `time-range` for the visible
-  range, one request per visible calendar, in parallel with a concurrency limit.
-  Kept in the SPA's memory for **30 s** per calendar and range (decided), cleared on
-  refresh and after the user's own writes. Cost: 10–20 requests per view change.
+  range and a week either side, one request per visible calendar, **at most 2 at a time** (after
+  0.8.3; 6 before). Kept in the SPA's memory for **30 s** per calendar (decided), cleared on refresh
+  and after the user's own writes; a cached answer, or a request still running, whose range
+  **covers** a read answers it (`app/utils/caldav/reader.ts`).
+- **Reading ahead** (after 0.8.3) — once a view is shown, the loader reads the built-in calendars again
+  for a wider range in the background (`readAheadRange`: one view's length more on each side, at
+  most 42 days), so a step to the previous or next period is answered from the cache with no
+  request, and the step reads ahead of its new position, again in the background. Reads ahead
+  wait behind every queued read the person asked for (the limiter's background queue), are never
+  shown themselves, and are not made for external accounts or subscriptions. Nothing is served
+  past the 30 s: a step after that loads as before. Measured on the test stack (Radicale 3, one
+  2000-event calendar): a report takes about 120–150 ms whatever the range (Radicale reads the whole
+  collection; a year took about 160 ms), Radicale answers requests one after another (six at once
+  took about 1.7 s, six in a row about 0.9 s; three different calendars 276 ms at once, 198 ms in a
+  row), a `getctag` costs about as much as a report (so a change check saves nothing), and the
+  browser parses a week or a month of that calendar in about 25–40 ms. Radicale is the bottleneck;
+  a faster store was looked into (SabreDAV/Baïkal, Stalwart, RustiCal, Xandikos, DAViCal, Cyrus,
+  SOGo, Nextcloud): none takes over the trusted header, the rights file, the groups and the map
+  shares without rewriting the gateway and the sharing writer, and none has published numbers, so
+  the store stays Radicale; a spike of SabreDAV with the same calendar is the next step if reads
+  are still too slow. Tests: `tests/caldav-reader.test.ts` ("reading ahead"),
+  `tests/live-loader.test.ts`, `tests/live-range.test.ts`, `e2e/live/read-ahead.spec.ts` (a step
+  either side sends no read of the range it shows).
 - **Busy times only** — the calendar listing asks for `current-user-privilege-set`; Radicale names
   `read-free-busy` alone for a free/busy share (`f`) and adds `read` for every other (checked
   against Radicale 3.9 on the test stack). Such a calendar is `freeBusyOnly` (and read-only): its

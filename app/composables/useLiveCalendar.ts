@@ -90,6 +90,7 @@ export function useLiveCalendar(): void {
     status: createLiveStatusState(useState),
     client: caldav.client,
     reader: caldav.reader,
+    readAhead: true,
     api: <T>(path: string) => api<T>(path) as Promise<T>,
     fetchIcs: (id) => fetchIcsText(auth.authFetch, id),
     external: useExternalAccess().source,

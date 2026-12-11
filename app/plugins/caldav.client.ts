@@ -20,7 +20,9 @@ export default defineNuxtPlugin({
       fetch: davFetchFrom(auth.authFetch),
     })
     // Radicale matches floating and all-day events as if they were UTC: the reader pads by a day.
-    const reader = createCalendarReader(client, { ttlMs: 30_000, concurrency: 6, padDays: 1 })
+    // Two requests at a time: Radicale answers one after another anyway (measured: six reports at
+    // once took about twice as long as six in a row), so more only delays the first calendars.
+    const reader = createCalendarReader(client, { ttlMs: 30_000, concurrency: 2, padDays: 1 })
     const caldav: CalDav = { client, reader }
     return { provide: { caldav } }
   },

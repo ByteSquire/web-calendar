@@ -34,15 +34,14 @@ export function rangeKey(visible: DateRange, timeZone: string): string {
 
 /**
  * The range read ahead, in the background, once the visible one is shown: one view's length more on
- * each side (at most READ_AHEAD_MAX_DAYS), so that a step to the previous or next period is answered
+ * each side (a month view: 31 days; at most READ_AHEAD_MAX_DAYS), so that a step to the previous or next period is answered
  * from the cache. Radicale's time for a report hardly depends on the range (it reads the whole
  * collection), so one wider request costs about what one more step would.
  */
 export function readAheadRange(visible: DateRange, timeZone: string): { start: Date; end: Date } {
   const days = visible.start.until(visible.end, { largestUnit: 'days' }).days
-  return loadRange(
-    visible,
-    timeZone,
-    LOAD_PADDING_DAYS + Math.min(Math.max(days, 1), READ_AHEAD_MAX_DAYS),
-  )
+  // The month after a short one is longer (February, then March): a month view reads a whole
+  // 31-day month more on each side, or every step out of a short month would miss the cache.
+  const step = days >= 28 ? Math.max(days, 31) : Math.max(days, 1)
+  return loadRange(visible, timeZone, LOAD_PADDING_DAYS + Math.min(step, READ_AHEAD_MAX_DAYS))
 }

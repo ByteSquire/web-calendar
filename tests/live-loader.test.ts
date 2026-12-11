@@ -3,7 +3,7 @@ import { nextTick, ref, type Ref } from 'vue'
 import { Temporal } from 'temporal-polyfill'
 import { createCalendarState, type StateFactory } from '../app/utils/calendar-state'
 import { DavError } from '../app/utils/caldav/errors'
-import type { CalendarReader, ReadCalendar, ReadResult } from '../app/utils/caldav/reader'
+import type { ReadCalendar, ReadResult } from '../app/utils/caldav/reader'
 import type { DavCalendar, DavObject } from '../app/utils/caldav/types'
 import type {
   ApiCalendarPref,
@@ -120,6 +120,8 @@ interface Setup {
   resources?: { list: ApiResource[]; availability: Omit<AvailabilityResponse, 'from' | 'to'> }
   /** Read the steps either side in the background (the app turns it on). */
   readAhead?: boolean
+  /** The reader says whether its cache holds a range (`covers`), and answers this. */
+  covers?: boolean
 }
 
 function harness(setup: Setup = {}) {
@@ -226,6 +228,9 @@ function harness(setup: Setup = {}) {
           : { calendarUrl: calendar.url, objects: found ?? [] }
       }),
   )
+  const covers = vi.fn(
+    (_calendars: readonly ReadCalendar[], _range: { start: Date; end: Date }) => true,
+  )
   const fetchIcs = vi.fn(async (id: string): Promise<string> => {
     const text = data.icsText.get(id)
     if (typeof text !== 'string') throw text ?? new Error('no feed')
@@ -237,7 +242,7 @@ function harness(setup: Setup = {}) {
     store,
     status,
     client: { listCalendars, createCalendar, renameCalendar } as unknown as LiveDeps['client'],
-    reader: { read } as unknown as Pick<CalendarReader, 'read'>,
+    reader: { read, ...(setup.covers ? { covers } : {}) } as unknown as LiveDeps['reader'],
     api: api as unknown as LiveDeps['api'],
     fetchIcs,
     displayTimeZone: () => userZone.value ?? ZONE,
@@ -262,6 +267,7 @@ function harness(setup: Setup = {}) {
     createCalendar,
     renameCalendar,
     read,
+    covers,
     fetchIcs,
     notifyProblems,
     sourcesVersion,
@@ -1144,6 +1150,51 @@ describe('reading ahead', () => {
     expect(wide.start.getTime()).toBeLessThan(range.start.getTime())
     expect(wide.end.getTime()).toBeGreaterThan(range.end.getTime())
     expect(h.titles()).toContain('Alpha meeting')
+  })
+
+  it('loads a step the cache holds at once, and waits the debounce for any other', async () => {
+    const h = harness({ covers: true })
+    await h.loader.start()
+    h.read.mockClear()
+
+    h.store.next()
+    await settle()
+    expect(h.timers.delays()).toEqual([0])
+    expect(h.covers.mock.calls.at(-1)![1]).toEqual(loadRange(h.store.visibleRange.value, ZONE))
+    expect(
+      h.covers.mock.calls
+        .at(-1)![0]
+        .map((c) => c.url)
+        .sort(),
+    ).toEqual([A, B])
+    await h.timers.fire()
+    expect(h.read).toHaveBeenCalledTimes(1)
+
+    h.covers.mockReturnValue(false)
+    h.store.next()
+    await settle()
+    expect(h.timers.delays()).toEqual([150])
+  })
+
+  it('waits the debounce when a subscription is shown, which the cache does not hold', async () => {
+    const h = harness({
+      covers: true,
+      subscriptions: [
+        {
+          id: 3,
+          ref: 'ics:3',
+          name: 'Holidays',
+          url: 'https://x/h.ics',
+          color: null,
+          shared: true,
+        },
+      ],
+    })
+    h.data.icsText.set('3', fixture('feed.ics'))
+    await h.loader.start()
+    h.store.next()
+    await settle()
+    expect(h.timers.delays()).toEqual([150])
   })
 
   it('does nothing of the kind unless asked for', async () => {

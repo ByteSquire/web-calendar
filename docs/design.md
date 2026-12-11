@@ -866,9 +866,13 @@ and an **iCal reader**. Events are read **live** and no long-lived copy is kept.
   and after the user's own writes; a cached answer, or a request still running, whose range
   **covers** a read answers it (`app/utils/caldav/reader.ts`).
 - **Reading ahead** (after 0.8.3) — once a view is shown, the loader reads the built-in calendars again
-  for a wider range in the background (`readAheadRange`: one view's length more on each side, at
-  most 42 days), so a step to the previous or next period is answered from the cache with no
-  request, and the step reads ahead of its new position, again in the background. Reads ahead
+  for a wider range in the background (`readAheadRange`: one view's length more on each side, a
+  month view 31 days so that the month after February is held too, at most 42 days), so a step to
+  the previous or next period is answered from the cache with no request, and the step reads ahead
+  of its new position, again in the background. Such a step also skips the 150 ms debounce that
+  gathers quick steps into one round of requests: when every calendar shown is a built-in one the
+  reader's cache holds (`covers`; no subscription, external account or resource), the events load
+  on the next task. Reads ahead
   wait behind every queued read the person asked for (the limiter's background queue), are never
   shown themselves, and are not made for external accounts or subscriptions. Nothing is served
   past the 30 s: a step after that loads as before. Measured on the test stack (Radicale 3, one
@@ -883,7 +887,12 @@ and an **iCal reader**. Events are read **live** and no long-lived copy is kept.
   the store stays Radicale; a spike of SabreDAV with the same calendar is the next step if reads
   are still too slow. Tests: `tests/caldav-reader.test.ts` ("reading ahead"),
   `tests/live-loader.test.ts`, `tests/live-range.test.ts`, `e2e/live/read-ahead.spec.ts` (a step
-  either side sends no read of the range it shows).
+  either side sends no read of the range it shows). Profiled with five such
+  calendars (a source-mapped build, Chrome's sampling profiler): a week step the cache answered
+  took about 330 ms to show its events, 150 ms of it the debounce and about 70 ms checking the two
+  zone names of every object read (`isValidTimeZone` built an `Intl.DateTimeFormat` each time; it
+  now remembers valid names); every second month step missed the cache by up to three days and
+  waited about 1.1 s for Radicale. Layout and style took about 10 ms a step.
 - **Busy times only** — the calendar listing asks for `current-user-privilege-set`; Radicale names
   `read-free-busy` alone for a free/busy share (`f`) and adds `read` for every other (checked
   against Radicale 3.9 on the test stack). Such a calendar is `freeBusyOnly` (and read-only): its

@@ -8,14 +8,23 @@
 /** The organization zone when `TZ` is not set. */
 export const DEFAULT_TIME_ZONE = 'Europe/Berlin'
 
+/**
+ * Zone names found valid. Building an `Intl.DateTimeFormat` costs about 30 µs, and the browser
+ * checks both zones for every calendar object it reads (a few thousand per page turn). Only valid
+ * names are kept: there are a few hundred of them, while any string a request sends may be invalid.
+ */
+const validZones = new Set<string>()
+
 /** True for an IANA zone name the runtime knows, such as `Europe/Berlin` or `UTC`. */
 export function isValidTimeZone(zone: string): boolean {
+  if (validZones.has(zone)) return true
   try {
     new Intl.DateTimeFormat('en', { timeZone: zone })
-    return true
   } catch {
     return false
   }
+  validZones.add(zone)
+  return true
 }
 
 /** The configured organization zone, or the default when the value is empty or not a zone. */

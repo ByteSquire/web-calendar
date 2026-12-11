@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_TIME_ZONE, isValidTimeZone, resolveTimeZone } from '../shared/utils/time-zone'
 
 describe('isValidTimeZone', () => {
@@ -11,6 +11,23 @@ describe('isValidTimeZone', () => {
   it('rejects other values', () => {
     for (const zone of ['', 'Berlin', 'Mars/Olympus', 'CEST+2', ':/etc/localtime']) {
       expect(isValidTimeZone(zone)).toBe(false)
+    }
+  })
+
+  it('checks a valid name once, and an invalid one every time', () => {
+    const format = vi.spyOn(Intl, 'DateTimeFormat')
+    try {
+      expect(isValidTimeZone('Pacific/Chatham')).toBe(true)
+      expect(isValidTimeZone('Pacific/Chatham')).toBe(true)
+      expect(isValidTimeZone('Pacific/Nowhere')).toBe(false)
+      expect(isValidTimeZone('Pacific/Nowhere')).toBe(false)
+      expect(format.mock.calls.map(([, options]) => options?.timeZone)).toEqual([
+        'Pacific/Chatham',
+        'Pacific/Nowhere',
+        'Pacific/Nowhere',
+      ])
+    } finally {
+      format.mockRestore()
     }
   })
 })

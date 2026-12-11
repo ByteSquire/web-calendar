@@ -27,7 +27,7 @@ import type { AvailabilityResponse } from '../../../shared/types/resources-api'
 import type { CalDavClient } from '../caldav/client'
 import { DavError } from '../caldav/errors'
 import { t } from '../i18n'
-import type { CalendarReader } from '../caldav/reader'
+import type { CalendarReader, ReadCalendar } from '../caldav/reader'
 import type { DavCalendar } from '../caldav/types'
 import { toDavPath } from '../caldav/urls'
 import type { CalendarState, DateRange } from '../calendar-state'
@@ -134,7 +134,8 @@ export interface LiveDeps {
   store: LiveStore
   status: LiveStatusState
   client: Pick<CalDavClient, 'listCalendars' | 'createCalendar' | 'renameCalendar'>
-  reader: Pick<CalendarReader, 'read'>
+  /** `covers` (optional): lets a step the cache answers load without the debounce. */
+  reader: Pick<CalendarReader, 'read'> & Partial<Pick<CalendarReader, 'covers'>>
   /** GET a JSON route of the app's own API. */
   api: <T>(path: string) => Promise<T>
   /** The raw .ics of an iCal subscription (by its numeric id). */
@@ -703,10 +704,48 @@ export function createLiveLoader(deps: LiveDeps): LiveLoader {
 
   function scheduleEvents() {
     cancelTimer()
-    timer = timers.set(() => {
-      timer = null
-      void loadEvents()
-    }, deps.debounceMs ?? EVENTS_DEBOUNCE_MS)
+    // The debounce gathers quick steps into one round of requests. A step the cache answers sends
+    // none, so it loads at once (on the next task, outside the watch that saw the change).
+    timer = timers.set(
+      () => {
+        timer = null
+        void loadEvents()
+      },
+      answeredFromCache() ? 0 : (deps.debounceMs ?? EVENTS_DEBOUNCE_MS),
+    )
+  }
+
+  /** The reader's view of built-in calendars: as stored, or busy times for a free/busy share. */
+  function readCalendarsOf(calendars: readonly Calendar[]): ReadCalendar[] {
+    // The objects as stored; the browser expands the series (design §7, "Recurrence"):
+    // Radicale's own `expand` costs it about twice the time of the query on a busy calendar,
+    // and it refuses a range with more than 10000 occurrences (a year of a busy calendar).
+    // A free/busy share cannot query its events: its busy times are read instead.
+    return calendars.map((calendar) => ({
+      url: calendar.href ?? '',
+      expand: false,
+      ...(calendar.freeBusyOnly ? { freeBusy: true } : {}),
+    }))
+  }
+
+  /**
+   * True when loading the visible range would send no request: every calendar shown is a built-in
+   * one whose range the reader holds (no subscription, external account or resource, which load
+   * from elsewhere).
+   */
+  function answeredFromCache(): boolean {
+    const covers = deps.reader.covers
+    if (!covers || !sourcesReady) return false
+    const visible = new Set(store.visibleCalendarIds.value)
+    const shown = store.calendars.value.filter((calendar) => visible.has(calendar.id))
+    if (shown.length === 0) return false
+    if (shown.some((calendar) => calendar.type !== 'caldav' || isExternalRef(calendar.id))) {
+      return false
+    }
+    return covers(
+      readCalendarsOf(shown),
+      loadRange(store.visibleRange.value, deps.displayTimeZone()),
+    )
   }
 
   function outcomesFailed(calendars: readonly Calendar[], error: unknown): CalendarOutcome[] {
@@ -719,19 +758,7 @@ export function createLiveLoader(deps: LiveDeps): LiveLoader {
     force: boolean,
   ): Promise<CalendarOutcome[]> {
     try {
-      const results = await deps.reader.read(
-        // The objects as stored; the browser expands the series (design §7, "Recurrence"):
-        // Radicale's own `expand` costs it about twice the time of the query on a busy calendar,
-        // and it refuses a range with more than 10000 occurrences (a year of a busy calendar).
-        // A free/busy share cannot query its events: its busy times are read instead.
-        calendars.map((calendar) => ({
-          url: calendar.href ?? '',
-          expand: false,
-          ...(calendar.freeBusyOnly ? { freeBusy: true } : {}),
-        })),
-        range,
-        { force },
-      )
+      const results = await deps.reader.read(readCalendarsOf(calendars), range, { force })
       return calendars.map((calendar, index): CalendarOutcome => {
         const result = results[index]
         if (result?.objects) {
@@ -761,15 +788,10 @@ export function createLiveLoader(deps: LiveDeps): LiveLoader {
    */
   async function readAhead(calendars: readonly Calendar[], range: ReadContext['range']) {
     try {
-      await deps.reader.read(
-        calendars.map((calendar) => ({
-          url: calendar.href ?? '',
-          expand: false,
-          ...(calendar.freeBusyOnly ? { freeBusy: true } : {}),
-        })),
-        range,
-        { window: range, background: true },
-      )
+      await deps.reader.read(readCalendarsOf(calendars), range, {
+        window: range,
+        background: true,
+      })
     } catch {
       // A read ahead that fails costs nothing but the next step's speed.
     }

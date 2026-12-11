@@ -62,6 +62,11 @@ export interface CalendarReader {
     range: DavRange,
     options?: ReadOptions,
   ): Promise<ReadResult[]>
+  /**
+   * True when a live cached answer holds `range` for every calendar: `read` would answer them all
+   * without a request. A request still running does not count.
+   */
+  covers(calendars: readonly ReadCalendar[], range: DavRange): boolean
   /** Forget everything cached or running for a calendar (after the user's own write to it). */
   invalidate(calendarUrl: string): void
   /** Forget everything. */
@@ -95,6 +100,9 @@ function asDavError(error: unknown): DavError {
   const message = error instanceof Error ? error.message : String(error)
   return new DavError('bad-response', `unexpected failure: ${message}`, { cause: error })
 }
+
+const modeOf = (calendar: ReadCalendar) =>
+  calendar.freeBusy ? 'free-busy' : calendar.expand ? 'expanded' : 'raw'
 
 /** A copy for the caller, so nobody changes what is cached. */
 function resultOf(calendarUrl: string, answer: Answer): ReadResult {
@@ -169,7 +177,7 @@ export function createCalendarReader(
   ): Promise<ReadResult> {
     const calendarUrl = calendar.url
     const key = calendarKey(calendarUrl)
-    const mode = calendar.freeBusy ? 'free-busy' : calendar.expand ? 'expanded' : 'raw'
+    const mode = modeOf(calendar)
     const start = padded.start.getTime()
     const end = padded.end.getTime()
     try {
@@ -256,6 +264,15 @@ export function createCalendarReader(
           : padded
       return Promise.all(
         calendars.map((calendar) => readOne(calendar, padded, window, readOptions)),
+      )
+    },
+
+    covers(calendars, range) {
+      const start = range.start.getTime() - padMs
+      const end = range.end.getTime() + padMs
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) return false
+      return calendars.every(
+        (calendar) => covering(calendarKey(calendar.url), modeOf(calendar), start, end) !== null,
       )
     },
 

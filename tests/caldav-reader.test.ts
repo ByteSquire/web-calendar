@@ -689,6 +689,28 @@ describe('reading ahead', () => {
     })
   })
 
+  it('says whether the cache holds a range for every calendar, without asking', async () => {
+    const s = setup({ padDays: 1, ttlMs: 1000 })
+    expect(s.reader.covers([cal('a')], inside)).toBe(false)
+    const answer = autoAnswer(s)
+    const wide = s.reader.read([cal('a'), cal('b')], RANGE, { window: WIDE })
+    await tick()
+    // Running is not held yet.
+    expect(s.reader.covers([cal('a')], inside)).toBe(false)
+    await answer()
+    await wide
+    expect(s.reader.covers([cal('a'), cal('b')], inside)).toBe(true)
+    expect(s.reader.covers([cal('a'), cal('c')], inside)).toBe(false)
+    expect(s.reader.covers([cal('a', true)], inside)).toBe(false)
+    // The window was padded by a day like the range: two days past it is not held.
+    const past = new Date(WIDE.end.getTime() + 2 * DAY)
+    expect(s.reader.covers([cal('a')], { start: RANGE.start, end: past })).toBe(false)
+    expect(s.reader.covers([cal('a')], { start: RANGE.end, end: RANGE.start })).toBe(false)
+    expect(s.calls).toHaveLength(2)
+    s.advance(1000)
+    expect(s.reader.covers([cal('a')], inside)).toBe(false)
+  })
+
   it('joins a running request whose range holds the read, instead of asking again', async () => {
     const s = setup({ padDays: 0 })
     const ahead = s.reader.read([cal('a')], WIDE, { window: WIDE, background: true })

@@ -117,6 +117,22 @@ describe('readAheadRange', () => {
     ])
   })
 
+  it('holds the next month after a short one, and the month before', () => {
+    const contains = (outer: { start: Date; end: Date }, inner: { start: Date; end: Date }) =>
+      outer.start.getTime() <= inner.start.getTime() && outer.end.getTime() >= inner.end.getTime()
+    const months = ['2027-01-01', '2027-02-01', '2027-03-01', '2027-04-01', '2027-05-01']
+    for (let i = 1; i < months.length - 2; i++) {
+      const ahead = readAheadRange(range(months[i]!, months[i + 1]!), 'Europe/Berlin')
+      // February, then March: a 28-day step would leave March's last three days out.
+      expect(
+        contains(ahead, loadRange(range(months[i + 1]!, months[i + 2]!), 'Europe/Berlin')),
+      ).toBe(true)
+      expect(contains(ahead, loadRange(range(months[i - 1]!, months[i]!), 'Europe/Berlin'))).toBe(
+        true,
+      )
+    }
+  })
+
   it('adds at most a month grid, so a year view is not read three times over', () => {
     expect(READ_AHEAD_MAX_DAYS).toBe(42)
     const [start, end] = iso(readAheadRange(range('2026-01-01', '2027-01-01'), 'UTC'))
